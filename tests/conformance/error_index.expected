@@ -1,0 +1,6 @@
+2
+--- stderr
+runtime error: index 2 is out of bounds for an array of length 2
+  at get (error_index.kuro:2)
+  at <script> (error_index.kuro:5)
+--- exit 1

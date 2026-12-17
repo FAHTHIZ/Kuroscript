@@ -1,0 +1,4 @@
+fn check(n: Int) { if n > 1 { panic("n too big: {n}") } }
+check(1)
+print("ok")
+check(2)

@@ -1,6 +1,7 @@
 // The `kuro` command-line driver.
 #include "backend/bytecode.hpp"
 #include "backend/codegen.hpp"
+#include "driver/native.hpp"
 #include "driver/pipeline.hpp"
 #include "runtime/vm.hpp"
 
@@ -28,6 +29,9 @@ void usage(std::ostream& out) {
            "  kuro check <file.kuro>                     Type check and report diagnostics\n"
            "  kuro test <file.kuro>                      Run the file's `test \"name\" { ... }` blocks\n"
            "  kuro compile <file.kuro> -o <out.kbc>      Write verified bytecode\n"
+           "  kuro build <file.kuro> [-o <exe>] [--cxx <compiler>] [-O0|-O1|-O2|-O3] [--keep-cpp]\n"
+           "                                             Compile to a native executable (via C++17)\n"
+           "  kuro emit-cpp <file.kuro> [-o <dir>]       Write the generated C++ and runtime headers\n"
            "  kuro disasm <file.kbc|file.kuro>           Print bytecode in readable form\n"
            "  kuro version                               Print the toolchain version\n"
            "  kuro help                                  Show this message\n";
@@ -121,6 +125,70 @@ int cmd_compile(const std::vector<std::string>& args) {
     return 0;
 }
 
+// Parses and type checks a source file. Prints diagnostics; returns false on errors.
+bool check_file(const std::string& path, Compilation& c) {
+    std::string text;
+    if (!read_text_file(path, text)) { std::cerr << "error: cannot read '" << path << "'\n"; return false; }
+    compile_source(c, path, text);
+    render_all(std::cerr, c.sources, c.diags);
+    if (!c.ok) {
+        std::cerr << c.diags.error_count() << " error" << (c.diags.error_count() == 1 ? "" : "s") << " found\n";
+        return false;
+    }
+    return true;
+}
+
+std::string strip_extension(std::string s) {
+    const auto dot = s.rfind('.');
+    const auto slash = s.find_last_of("/\\");
+    if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) s.erase(dot);
+    return s;
+}
+
+int cmd_build(const std::vector<std::string>& args) {
+    std::string input;
+    NativeOptions o;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        if (a == "-o" && i + 1 < args.size()) o.output = args[++i];
+        else if (a == "--cxx" && i + 1 < args.size()) o.cxx = args[++i];
+        else if (a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3") o.opt = a;
+        else if (a == "--keep-cpp") o.keep_cpp = true;
+        else if (input.empty() && !a.empty() && a[0] != '-') input = a;
+        else { usage(std::cerr); return kUsage; }
+    }
+    if (input.empty()) { usage(std::cerr); return kUsage; }
+    if (o.output.empty()) {
+        o.output = strip_extension(input);
+#if defined(_WIN32)
+        o.output += ".exe";
+#endif
+    }
+    Compilation c;
+    if (!check_file(input, c)) return 1;
+    const int rc = build_native(c, o);
+    if (rc == 0) std::cout << "built " << o.output << "\n";
+    return rc;
+}
+
+int cmd_emit_cpp(const std::vector<std::string>& args) {
+    std::string input, dir;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "-o" && i + 1 < args.size()) dir = args[++i];
+        else if (input.empty()) input = args[i];
+        else { usage(std::cerr); return kUsage; }
+    }
+    if (input.empty()) { usage(std::cerr); return kUsage; }
+    if (dir.empty()) dir = strip_extension(input) + "_cpp";
+    Compilation c;
+    if (!check_file(input, c)) return 1;
+    std::string error;
+    const std::string path = write_native_sources(c, dir, error);
+    if (path.empty()) { std::cerr << "error: " << error << "\n"; return 1; }
+    std::cout << "wrote " << path << "\n";
+    return 0;
+}
+
 int cmd_disasm(const std::vector<std::string>& args) {
     if (args.size() != 1) { usage(std::cerr); return kUsage; }
     bc::Module m;
@@ -161,6 +229,8 @@ int main(int argc, char** argv) {
         if (cmd == "compile") return cmd_compile(args);
         if (cmd == "disasm") return cmd_disasm(args);
         if (cmd == "test") return cmd_test(args);
+        if (cmd == "build") return cmd_build(args);
+        if (cmd == "emit-cpp") return cmd_emit_cpp(args);
         if (cmd == "version" || cmd == "--version" || cmd == "-V") { std::cout << "KuroScript " KURO_VERSION "\n"; return 0; }
         if (cmd == "help" || cmd == "--help" || cmd == "-h") { usage(std::cout); return 0; }
     } catch (const std::bad_alloc&) {

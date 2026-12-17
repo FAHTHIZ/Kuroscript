@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -47,18 +48,43 @@ inline bool mul_overflow(std::int64_t a, std::int64_t b, std::int64_t* out) {
 
 // Shortest round-trip formatting; integral values keep a trailing ".0" so Floats
 // are always distinguishable from Ints in output.
+// Shortest text that reads back as the same double. Like Python's repr: plain decimal
+// notation when the decimal exponent is in [-4, 16), scientific otherwise; integral values
+// keep a trailing ".0" so Floats are always recognisable.
 inline std::string format_float(double v) {
     if (std::isnan(v)) return "nan";
     if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
     if (v == 0) return std::signbit(v) ? "-0.0" : "0.0";
     char buf[64];
     for (int precision = 1; precision <= 17; ++precision) {
-        std::snprintf(buf, sizeof buf, "%.*g", precision, v);
+        std::snprintf(buf, sizeof buf, "%.*e", precision - 1, v);
         if (std::strtod(buf, nullptr) == v) break;
     }
+    // buf is [-]d[.ddd]e[+-]XX
     std::string s = buf;
-    if (s.find_first_of(".en") == std::string::npos) s += ".0";
-    return s;
+    const bool neg = s[0] == '-';
+    if (neg) s.erase(0, 1);
+    const auto epos = s.find('e');
+    const int exp = std::atoi(s.c_str() + epos + 1);
+    std::string digits;
+    for (std::size_t i = 0; i < epos; ++i) if (s[i] != '.') digits.push_back(s[i]);
+    while (digits.size() > 1 && digits.back() == '0') digits.pop_back();
+    std::string out = neg ? "-" : "";
+    if (exp >= -4 && exp < 16) {
+        if (exp < 0) {
+            out += "0." + std::string(static_cast<std::size_t>(-exp - 1), '0') + digits;
+        } else if (static_cast<std::size_t>(exp) + 1 >= digits.size()) {
+            out += digits + std::string(static_cast<std::size_t>(exp) + 1 - digits.size(), '0') + ".0";
+        } else {
+            out += digits.substr(0, static_cast<std::size_t>(exp) + 1) + "." + digits.substr(static_cast<std::size_t>(exp) + 1);
+        }
+        return out;
+    }
+    out += digits.substr(0, 1);
+    if (digits.size() > 1) out += "." + digits.substr(1);
+    char ebuf[16];
+    std::snprintf(ebuf, sizeof ebuf, "e%c%02d", exp < 0 ? '-' : '+', exp < 0 ? -exp : exp);
+    return out + ebuf;
 }
 
 inline std::string quote(const std::string& s) {

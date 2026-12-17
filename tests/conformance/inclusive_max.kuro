@@ -1,0 +1,9 @@
+// Inclusive ranges end exactly at the bound, even at the largest Int.
+var n = 0
+for i in 9223372036854775805..=9223372036854775807 { n += 1; print(i) }
+print(n)
+for _i in 5..=4 { print("never") }
+for _i in 3..3 { print("never") }
+var j = 0
+for i in 0..=5 { if i % 2 == 0 { continue } j += i }
+print(j)

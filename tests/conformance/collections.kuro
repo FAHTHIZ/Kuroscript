@@ -1,0 +1,58 @@
+// Value semantics of arrays, maps and structs (copy-on-write), and collection methods.
+struct Item { name: String, tags: [String] }
+
+var a = [1, 2, 3]
+var b = a
+b.push(4)
+print("{a} {b}")
+var m: [String: Int] = ["one": 1, "two": 2]
+var m2 = m
+m2["three"] = 3
+print("{m} {m2}")
+print(m.len())
+print(m2.keys())
+print(m2.values())
+print(m2.contains("two"))
+print(m2.get("zero") ?? -1)
+print(m2.remove("one"))
+print(m2.remove("one"))
+print(m2)
+var items = [Item { name: "x", tags: [] }]
+let snapshot = items
+items[0].tags.push("new")
+items[0].name = "y"
+print(items)
+print(snapshot)
+var xs = [5, 3, 8, 1]
+print(xs.pop())
+xs.insert(0, 42)
+print(xs)
+print(xs.remove(1))
+print(xs)
+print(xs.contains(8))
+print(xs.index_of(8))
+print(xs.index_of(99))
+print(xs.slice(1, 3))
+print(xs.reversed())
+print(xs.first())
+print(xs.last())
+var e: [Int] = []
+print(e.first())
+print(e.pop())
+xs.clear()
+print(xs.len())
+var words = ["pear", "apple", "fig"]
+words.sort()
+print(words.join(", "))
+var fs = [2.5, -1.0, 0.0]
+fs.sort()
+print(fs)
+var nested = [[1], [2, 3]]
+nested[1].push(4)
+print(nested)
+let keys: [Int: String] = [3: "c", 1: "a", 2: "b"]
+for k in keys { let v = keys[k] ?? "?"; print("{k}={v}") }
+let flags: [Bool: Int] = [true: 1, false: 0]
+print(flags)
+print([1, 2] == [1, 2])
+print([1, 2] != [2, 1])

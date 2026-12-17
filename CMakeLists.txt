@@ -35,13 +35,26 @@ add_library(kuro_core STATIC
     src/sema/checker.cpp
     src/backend/bytecode.cpp
     src/backend/codegen.cpp
+    src/backend/cpp_emit.cpp
     src/runtime/vm.cpp
     src/driver/pipeline.cpp
 )
 target_include_directories(kuro_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 kuro_warnings(kuro_core)
 
-add_executable(kuro src/driver/main.cpp)
+# The native runtime headers are embedded in the driver so `kuro build` is self-contained.
+set(KURO_RUNTIME_HEADERS
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/kuro_core.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/kuro_rt.hpp)
+set(KURO_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_runtime.cpp)
+add_custom_command(
+    OUTPUT ${KURO_EMBEDDED}
+    COMMAND ${CMAKE_COMMAND} -DOUT=${KURO_EMBEDDED} "-DINPUTS=${KURO_RUNTIME_HEADERS}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${KURO_RUNTIME_HEADERS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    COMMENT "Embedding the native runtime"
+    VERBATIM)
+
+add_executable(kuro src/driver/main.cpp src/driver/native.cpp ${KURO_EMBEDDED})
 target_link_libraries(kuro PRIVATE kuro_core)
 target_compile_definitions(kuro PRIVATE KURO_VERSION="${PROJECT_VERSION}-dev")
 kuro_warnings(kuro)
@@ -61,6 +74,11 @@ if(BUILD_TESTING)
         add_test(
             NAME kuroscript_integration
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py $<TARGET_FILE:kuro>
+        )
+        # VM and native backends must produce identical, golden output.
+        add_test(
+            NAME backend_conformance
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_conformance.py $<TARGET_FILE:kuro>
         )
     endif()
 endif()

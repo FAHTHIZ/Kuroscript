@@ -48,7 +48,7 @@ const std::vector<BuiltinSig>& builtin_function_list() {
     static const std::vector<BuiltinSig> list = {
         {"print", "print(value) -> Void", "Writes a value and a newline to standard output."},
         {"eprint", "eprint(value) -> Void", "Writes a value and a newline to standard error."},
-        {"len", "len(value: String | [T] | [K: V]) -> Int", "Length in bytes (String) or elements."},
+        {"len", "len(value: String | [T] | [K: V]) -> Int", "Length in Unicode code points (String) or elements."},
         {"str", "str(value) -> String", "Converts any printable value to its text form."},
         {"int", "int(value: Int | Float) -> Int", "Truncates a Float toward zero; traps if out of range."},
         {"float", "float(value: Int | Float) -> Float", "Converts to Float."},
@@ -628,12 +628,16 @@ private:
             const int s = declare(p.name, f.params[i], false, p.span, true);
             p.slot = syms[static_cast<std::size_t>(s)].slot;
         }
-        block_body(f.decl->body);
-        if (f.ret->kind != TK::Void && !terminates(f.decl->body))
-            err(f.decl->body.close, "function '" + f.qualified + "' must return a value of type " + type_name(f.ret) + " on every path",
+        FnDecl* decl = f.decl;
+        const TypeP ret = f.ret;
+        const std::string qualified = f.qualified;
+        // checking the body appends closures to P.fns, which invalidates `f`
+        block_body(decl->body);
+        if (ret->kind != TK::Void && !terminates(decl->body))
+            err(decl->body.close, "function '" + qualified + "' must return a value of type " + type_name(ret) + " on every path",
                 "add a return statement at the end of the function");
         pop_scope();
-        f.decl->num_slots = c.next_slot;
+        decl->num_slots = c.next_slot;
         ctx = saved;
     }
 
@@ -1193,7 +1197,7 @@ private:
             const int local = ctx ? lookup_in(ctx, callee.text) : -1;
             if (local < 0) {
                 if (auto it = fn_index.find(callee.text); it != fn_index.end()) {
-                    const FnInfo& f = P.fns[static_cast<std::size_t>(it->second)];
+                    const FnInfo f = P.fns[static_cast<std::size_t>(it->second)];
                     callee.ref = RefKind::Function; callee.ref_id = it->second;
                     use(callee.span, fn_def[static_cast<std::size_t>(it->second)]);
                     e.ref = RefKind::Function; e.ref_id = it->second;
@@ -1339,7 +1343,7 @@ private:
                 for (auto& a : e.args) expr(*a, nullptr);
                 return set(e, T.error_t());
             }
-            const FnInfo& f = P.fns[static_cast<std::size_t>(it->second)];
+            const FnInfo f = P.fns[static_cast<std::size_t>(it->second)];
             use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
             if (f.has_self) {
                 err(e.span, "'" + f.qualified + "' is an instance method; call it on a value", "example: value." + e.text + "(...)");
@@ -1360,7 +1364,7 @@ private:
                                                    : P.enums[static_cast<std::size_t>(rt->decl)].methods;
             auto it = methods.find(e.text);
             if (it != methods.end()) {
-                const FnInfo& f = P.fns[static_cast<std::size_t>(it->second)];
+                const FnInfo f = P.fns[static_cast<std::size_t>(it->second)];
                 use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
                 if (!f.has_self) {
                     err(e.span, "'" + f.qualified + "' is a static method; call it on the type", "example: " + type_name(rt) + "." + e.text + "(...)");
