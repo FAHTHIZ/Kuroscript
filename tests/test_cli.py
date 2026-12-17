@@ -59,13 +59,13 @@ def main() -> int:
         require(executed.returncode == 0, f"bytecode execution failed: {executed.stderr}")
         require(executed.stdout == hello.stdout, "source and bytecode execution differ")
         inspected = run("disasm", str(bytecode))
-        require(inspected.returncode == 0 and "CALL_BUILTIN" in inspected.stdout, "bytecode disassembly failed")
+        require(inspected.returncode == 0 and "CallBuiltin" in inspected.stdout, "bytecode disassembly failed")
 
         corrupted = pathlib.Path(directory) / "corrupted.kbc"
         corrupted.write_bytes(b"not-a-kuro-bytecode-file")
         rejected = run("run", str(corrupted))
         require(
-            rejected.returncode != 0 and "not a Kuro bytecode file" in rejected.stderr,
+            rejected.returncode != 0 and "not a KuroScript bytecode file" in rejected.stderr,
             "malformed bytecode was not rejected",
         )
 
@@ -79,7 +79,7 @@ def main() -> int:
         source.write_text("print(1 + true);\n", encoding="utf-8")
         type_failure = run("run", str(source))
         require(
-            type_failure.returncode != 0 and "requires two Numbers or two Strings" in type_failure.stderr,
+            type_failure.returncode != 0 and "operator '+' cannot be applied to Int and Bool" in type_failure.stderr,
             "invalid operand types were not rejected",
         )
 

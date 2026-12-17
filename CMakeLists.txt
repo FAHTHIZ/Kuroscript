@@ -26,19 +26,24 @@ function(kuro_warnings target)
     endif()
 endfunction()
 
-# Compiler library: front end and semantic analysis (shared by the driver, LSP and tests).
+# Compiler library: front end, semantic analysis, bytecode backend and VM (shared by the driver, LSP and tests).
 add_library(kuro_core STATIC
     src/support/diag.cpp
     src/frontend/lexer.cpp
     src/frontend/parser.cpp
     src/sema/types.cpp
     src/sema/checker.cpp
+    src/backend/bytecode.cpp
+    src/backend/codegen.cpp
+    src/runtime/vm.cpp
+    src/driver/pipeline.cpp
 )
 target_include_directories(kuro_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 kuro_warnings(kuro_core)
 
-# Prototype interpreter (v0.1). Kept as the `kuro` executable until the new driver replaces it.
-add_executable(kuro src/kuro.cpp)
+add_executable(kuro src/driver/main.cpp)
+target_link_libraries(kuro PRIVATE kuro_core)
+target_compile_definitions(kuro PRIVATE KURO_VERSION="${PROJECT_VERSION}-dev")
 kuro_warnings(kuro)
 
 include(GNUInstallDirs)

@@ -596,6 +596,7 @@ private:
         if (c->lambda && c->parent) {
             const int outer = lookup_in(c->parent, name);
             if (outer < 0) return -1;
+            syms[static_cast<std::size_t>(outer)].used = true;
             if (auto f = c->cap_map.find(outer); f != c->cap_map.end()) return f->second;
             Sym s = syms[static_cast<std::size_t>(outer)];
             s.mut = false; s.capture = true; s.used = true;
