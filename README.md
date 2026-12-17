@@ -1,0 +1,2 @@
+# Kuroscript
+Faahh
