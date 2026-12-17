@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Black-box tests for the KuroScript command-line tool."""
+from __future__ import annotations
+
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+
+BINARY = pathlib.Path(sys.argv[1]).resolve()
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def run(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(BINARY), *map(str, args)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def main() -> int:
+    hello = run("run", str(ROOT / "examples" / "hello.kuro"))
+    require(hello.returncode == 0, f"hello program failed: {hello.stderr}")
+    require(
+        hello.stdout.splitlines() == [
+            "Hello from KuroScript!",
+            "36",
+            "The condition is true.",
+            "0",
+            "1",
+            "2",
+            "10",
+        ],
+        f"unexpected hello output: {hello.stdout!r}",
+    )
+
+    flow = run("run", str(ROOT / "examples" / "control_flow.kuro"))
+    require(flow.returncode == 0, f"control-flow program failed: {flow.stderr}")
+    require(flow.stdout.splitlines() == ["The sum from 1 to 10 is 55.", "55"], "control-flow output mismatch")
+
+    short_circuit = run("run", str(ROOT / "examples" / "short_circuit.kuro"))
+    require(short_circuit.returncode == 0, f"short-circuit evaluation failed: {short_circuit.stderr}")
+    require(short_circuit.stdout.splitlines() == ["false", "true"], "logical operators did not short-circuit")
+
+    with tempfile.TemporaryDirectory(prefix="kuro-test-") as directory:
+        bytecode = pathlib.Path(directory) / "hello.kbc"
+        compiled = run("compile", str(ROOT / "examples" / "hello.kuro"), "-o", str(bytecode))
+        require(compiled.returncode == 0, f"bytecode compilation failed: {compiled.stderr}")
+        require(bytecode.is_file() and bytecode.stat().st_size > 9, "bytecode file was not created")
+        executed = run("run", str(bytecode))
+        require(executed.returncode == 0, f"bytecode execution failed: {executed.stderr}")
+        require(executed.stdout == hello.stdout, "source and bytecode execution differ")
+        inspected = run("disasm", str(bytecode))
+        require(inspected.returncode == 0 and "CALL_BUILTIN" in inspected.stdout, "bytecode disassembly failed")
+
+    with tempfile.TemporaryDirectory(prefix="kuro-invalid-") as directory:
+        source = pathlib.Path(directory) / "invalid.kuro"
+        source.write_text("let value = 10 / 0;\nprint(value);\n", encoding="utf-8")
+        failure = run("run", str(source))
+        require(failure.returncode != 0, "division by zero unexpectedly succeeded")
+        require("division by zero" in failure.stderr, f"missing useful runtime diagnostic: {failure.stderr}")
+
+        source.write_text("let value = ;\n", encoding="utf-8")
+        syntax = run("check", str(source))
+        require(syntax.returncode != 0 and "parser error" in syntax.stderr, "syntax error was not diagnosed")
+
+    version = run("version")
+    require(version.returncode == 0 and "KuroScript" in version.stdout, "version command failed")
+    print("All KuroScript integration tests passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
