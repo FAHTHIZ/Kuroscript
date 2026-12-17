@@ -1,0 +1,6 @@
+// The second expression is not evaluated because the first decides the result.
+let safe = false and (1 / 0 == 0);
+print(safe);
+
+let ready = true or (1 / 0 == 0);
+print(ready);
