@@ -249,7 +249,9 @@ void VM::execute(std::size_t stop) {
     const bc::Instr* code = frames_[cur].fn->code.data();
     Value* L = frames_[cur].locals;
     std::size_t ip = frames_[cur].ip;
-    Value*& sp = sp_;
+    // The stack pointer lives in a register; it is written back to sp_ only where other
+    // members (push_frame, builtins, invoke, reset) need it.
+    Value* sp = sp_;
     try {
         for (;;) {
             const bc::Instr& in = code[ip++];
@@ -310,9 +312,22 @@ void VM::execute(std::size_t stop) {
                     break;
                 case Op::Call: {
                     frames_[cur].ip = ip;
-                    push_frame(M.functions[static_cast<std::size_t>(in.a)], in.b, nullptr);
-                    cur = frames_.size() - 1;
-                    code = frames_[cur].fn->code.data(); L = frames_[cur].locals; ip = 0;
+                    const bc::Function& fn = M.functions[static_cast<std::size_t>(in.a)];
+                    Value* base = L + frames_[cur].fn->num_locals;
+                    if (frames_.size() < opt_.max_frames && base + fn.num_locals <= locals_end_ &&
+                        sp + fn.max_stack + 1 <= stack_end_) {
+                        // Fast path of push_frame (direct calls never carry captures).
+                        Value* args = sp - in.b;
+                        for (std::int32_t i = 0; i < in.b; ++i) base[i] = std::move(args[i]);
+                        sp = args;
+                        frames_.push_back(Frame{&fn, 0, base, sp});
+                    } else {
+                        sp_ = sp;
+                        push_frame(fn, in.b, nullptr); // reports the overflow
+                        sp = sp_;
+                    }
+                    ++cur;
+                    code = fn.code.data(); L = base; ip = 0;
                     break;
                 }
                 case Op::CallValue: {
@@ -328,14 +343,18 @@ void VM::execute(std::size_t stop) {
                     Value* slot = sp - in.a - 1;
                     for (std::int32_t i = 0; i < in.a; ++i) slot[i] = std::move(slot[i + 1]);
                     --sp;
+                    sp_ = sp;
                     push_frame(fn, in.a, clo);
+                    sp = sp_;
                     cur = frames_.size() - 1;
                     code = frames_[cur].fn->code.data(); L = frames_[cur].locals; ip = 0;
                     break;
                 }
                 case Op::CallBuiltin: {
                     frames_[cur].ip = ip;
+                    sp_ = sp;
                     Value r = builtin(in.a, sp - in.b, in.b);
+                    sp = sp_;
                     for (std::int32_t i = 0; i < in.b; ++i) *--sp = Value();
                     *sp++ = std::move(r);
                     break;
@@ -351,7 +370,7 @@ void VM::execute(std::size_t stop) {
                     frames_.pop_back();
                     *sp++ = std::move(r);
                     if (self_mut) *sp++ = std::move(self);
-                    if (frames_.size() == stop) return;
+                    if (frames_.size() == stop) { sp_ = sp; return; }
                     cur = frames_.size() - 1;
                     code = frames_[cur].fn->code.data(); L = frames_[cur].locals; ip = frames_[cur].ip;
                     break;
@@ -512,7 +531,9 @@ void VM::execute(std::size_t stop) {
                     frames_[cur].ip = ip;
                     const auto& path = M.paths[static_cast<std::size_t>(in.a)];
                     Value* target = place(in.a, path.steps.size());
+                    sp_ = sp;
                     Value r = mutating_builtin(in.b, *target, sp - in.c, in.c);
+                    sp = sp_;
                     for (std::int32_t i = 0; i < in.c; ++i) *--sp = Value();
                     *sp++ = std::move(r);
                     break;
@@ -520,11 +541,39 @@ void VM::execute(std::size_t stop) {
                 case Op::MatchFail: fail("no match arm matched the value");
                 case Op::IncLocal: L[in.a].set_int(add_i(int_of(L[in.a]), in.b)); break;
                 case Op::LtLocals: *sp++ = Value::boolean(int_of(L[in.a]) < int_of(L[in.b])); break;
+#define KURO_CMP_I(name, OP)                                                        \
+                case Op::name: {                                                    \
+                    const bool r = int_of(sp[-2]) OP int_of(sp[-1]);                \
+                    --sp; sp[-1] = Value::boolean(r);                               \
+                    break;                                                          \
+                }
+                KURO_CMP_I(EqI, ==) KURO_CMP_I(NeI, !=) KURO_CMP_I(LtI, <)
+                KURO_CMP_I(LeI, <=) KURO_CMP_I(GtI, >) KURO_CMP_I(GeI, >=)
+#undef KURO_CMP_I
+                case Op::IndexLocal: {
+                    Value& c = L[in.a];
+                    if (c.tag() == VT::Arr) {
+                        const auto& v = c.as<ArrObj>()->v;
+                        sp[-1] = v[static_cast<std::size_t>(index_of(sp[-1], v.size()))];
+                    } else if (c.tag() == VT::Map) {
+                        auto* m = c.as<MapObj>();
+                        auto it = m->m.find(sp[-1]);
+                        Value r;
+                        if (it != m->m.end()) r = it->second;
+                        sp[-1] = std::move(r);
+                    } else {
+                        bad_bytecode("indexing an unsupported type");
+                    }
+                    break;
+                }
                 case Op::Count: bad_bytecode("opcode");
             }
         }
     } catch (...) {
         frames_[cur].ip = ip;
+        // Slots between the two pointers are either live or moved-from nulls; keeping the
+        // higher one lets reset() release every live value.
+        if (sp > sp_) sp_ = sp;
         throw;
     }
 }
