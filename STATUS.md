@@ -19,23 +19,25 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | Native backend: typed AST lowered to C++17 (typed temporaries preserve left-to-right evaluation; copy-on-write arrays/maps; shadow call stack for identical stack traces), compiled by the system C++ compiler; runtime headers embedded in `kuro` | `src/backend/cpp_emit.*`, `src/runtime/kuro_rt.hpp`, `src/driver/native.*` | `tests/run_conformance.py` |
 | Backend conformance suite: golden stdout/stderr/exit code checked on the VM and on native executables | `tests/conformance/` | CTest `backend_conformance` |
 | AddressSanitizer + UBSan CI job | `.github/workflows/ci.yml` | CI |
-| `kuro` driver: `run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`, `version`, `help`; relative `import "file.kuro"` | `src/driver/*` | integration tests |
+| `kuro` driver: `run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `lsp`, `disasm`, `version`, `help`; relative `import "file.kuro"` | `src/driver/*` | integration tests |
 | Formatter `kuro fmt` (`--check`, `--stdout`): token-based, keeps comments and line breaks, normalises indentation/spacing/blank lines/redundant `;`; refuses to write if re-lexing the output gives different tokens | `src/tools/format.*` | `tests/test_cli.py`; CI runs `kuro fmt --check` on the repo's `.kuro` files |
+| Language server `kuro lsp` (LSP 3.17 over stdio, incremental sync): diagnostics, hover with types and `///` docs, go-to-definition, references, rename (+ prepareRename), completion from the checker's scopes (locals in scope, members of the receiver's real type, builtins, auto-import of declarations in sibling files), signature help, document symbols, formatting, quick fixes (rename unused to `_x`, `let`→`var`, add import, did-you-mean) | `src/tools/lsp.*`, `src/support/json.*` | CTest `language_server` (`tests/test_lsp.py`, also run under ASan) |
 
 ## In progress
 
-- Tooling: language server, documentation generator, project scaffolding.
+- Tooling: documentation generator, project scaffolding, REPL.
 
 ## Planned (not implemented yet)
 
 Generics, traits, async/await, structured concurrency, FFI, reflection, package manager and registry,
-LSP server, debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
+debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 
 ## Known limitations
 
 - `kuro build` needs a GCC- or Clang-compatible C++17 compiler on `PATH` (or `KURO_CXX`); MSVC `cl.exe` command lines are not supported yet.
 - Recursive enums and structs must hold themselves through an array or map (`Add([Expr])`), because values are stored inline. A boxed indirection type is planned.
 - In the native backend, a compound assignment such as `a[i] += f()` re-reads `a[i]` after evaluating `f()`; the VM reads it before. Results differ only if `f()` mutates `a`, which the language currently allows only through mutating method calls.
+- Language server: while a file has parse errors, semantic features use the last version of it that parsed; references and rename only see files in the edited file's import closure (there is no workspace index yet).
 - Native enums store every variant's payload side by side (no union), trading memory for simplicity.
 
 - Deeply nested values are destroyed and printed recursively; extremely deep structures can exhaust the native stack.

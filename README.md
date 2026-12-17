@@ -63,7 +63,8 @@ stack trace and exit with status 1.
 - **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
   verified bytecode format, and a native backend that emits C++17 and calls the system C++
   compiler (the approach Nim uses).
-- **Tools:** `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`.
+- **Tools:** `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`, and `kuro lsp`, a language server
+  whose completion, hover and rename come from the type checker (see [docs/editors.md](docs/editors.md)).
 - **Testing:** front-end unit tests, CLI integration tests, a conformance suite that runs every
   program on both backends and compares output, stderr and exit code, an ASan/UBSan CI job,
   and a test that type-checks every `kuro` code block in this repository's Markdown files
@@ -71,7 +72,7 @@ stack trace and exit with status 1.
 
 Not implemented yet (planned, see [docs/roadmap.md](docs/roadmap.md)): generics, traits,
 error-handling types, async and structured concurrency, FFI, reflection, a package manager,
-a language server, a debugger, a WebAssembly backend and self-hosting.
+a debugger, a WebAssembly backend and self-hosting.
 
 ## Build
 

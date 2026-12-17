@@ -5,6 +5,7 @@
 #include "driver/pipeline.hpp"
 #include "runtime/vm.hpp"
 #include "tools/format.hpp"
+#include "tools/lsp.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,11 @@
 #include <iostream>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #ifndef KURO_VERSION
 #define KURO_VERSION "0.2.0-dev"
@@ -36,6 +42,7 @@ void usage(std::ostream& out) {
            "                                             Compile to a native executable (via C++17)\n"
            "  kuro emit-cpp <file.kuro> [-o <dir>]       Write the generated C++ and runtime headers\n"
            "  kuro fmt [--check|--stdout] [paths...]     Format .kuro files in place (default: .)\n"
+           "  kuro lsp                                   Run the language server on stdin/stdout\n"
            "  kuro disasm <file.kbc|file.kuro>           Print bytecode in readable form\n"
            "  kuro version                               Print the toolchain version\n"
            "  kuro help                                  Show this message\n";
@@ -289,6 +296,13 @@ int main(int argc, char** argv) {
         if (cmd == "compile") return cmd_compile(args);
         if (cmd == "disasm") return cmd_disasm(args);
         if (cmd == "fmt") return cmd_fmt(args);
+        if (cmd == "lsp") {
+#ifdef _WIN32
+            _setmode(_fileno(stdin), _O_BINARY);
+            _setmode(_fileno(stdout), _O_BINARY);
+#endif
+            return run_language_server(std::cin, std::cout);
+        }
         if (cmd == "test") return cmd_test(args);
         if (cmd == "build") return cmd_build(args);
         if (cmd == "emit-cpp") return cmd_emit_cpp(args);
