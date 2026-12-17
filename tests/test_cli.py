@@ -61,12 +61,27 @@ def main() -> int:
         inspected = run("disasm", str(bytecode))
         require(inspected.returncode == 0 and "CALL_BUILTIN" in inspected.stdout, "bytecode disassembly failed")
 
+        corrupted = pathlib.Path(directory) / "corrupted.kbc"
+        corrupted.write_bytes(b"not-a-kuro-bytecode-file")
+        rejected = run("run", str(corrupted))
+        require(
+            rejected.returncode != 0 and "not a Kuro bytecode file" in rejected.stderr,
+            "malformed bytecode was not rejected",
+        )
+
     with tempfile.TemporaryDirectory(prefix="kuro-invalid-") as directory:
         source = pathlib.Path(directory) / "invalid.kuro"
         source.write_text("let value = 10 / 0;\nprint(value);\n", encoding="utf-8")
         failure = run("run", str(source))
         require(failure.returncode != 0, "division by zero unexpectedly succeeded")
         require("division by zero" in failure.stderr, f"missing useful runtime diagnostic: {failure.stderr}")
+
+        source.write_text("print(1 + true);\n", encoding="utf-8")
+        type_failure = run("run", str(source))
+        require(
+            type_failure.returncode != 0 and "requires two Numbers or two Strings" in type_failure.stderr,
+            "invalid operand types were not rejected",
+        )
 
         source.write_text("let value = ;\n", encoding="utf-8")
         syntax = run("check", str(source))
