@@ -11,6 +11,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 function(kuro_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
+        # std::getenv is used read-only on the main thread; C4996 only suggests _dupenv_s.
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
         if(KURO_WARNINGS_AS_ERRORS)
             target_compile_options(${target} PRIVATE /WX)
         endif()
