@@ -1,0 +1,66 @@
+# KuroScript development roadmap
+
+A stage is complete only when implementation, tests, documentation, and CI agree.
+
+## Stage 0 — repository foundation
+
+- [x] Create CMake-based C++17 project.
+- [x] Implement lexer, parser, AST, bytecode compiler, and stack VM vertical slice.
+- [x] Implement source/bytecode execution, bytecode serialization, and disassembly.
+- [x] Add starter examples and black-box integration tests.
+- [x] Document scope and provisional design decisions.
+- [ ] Split the prototype into compiler, bytecode, runtime, and CLI libraries.
+- [ ] Add sanitizer and fuzzing jobs.
+
+## Stage 1 — language core
+
+- [ ] Freeze a versioned grammar for the first alpha.
+- [ ] Add user-defined functions, parameters, returns, lexical scopes, and call frames.
+- [ ] Add arrays, maps, structs, enums, pattern matching, and modules.
+- [ ] Implement symbol resolution and compile-time diagnostics.
+- [ ] Implement a sound static type checker with local inference.
+- [ ] Add generics and trait/interface constraints after the base type model is stable.
+- [ ] Formalize numeric widths, overflow, Unicode, and error propagation.
+
+## Stage 2 — runtime and systems capabilities
+
+- [ ] Decide and prototype the memory/ownership model.
+- [ ] Add allocator APIs, arenas, collections, strings, and resource cleanup.
+- [ ] Add FFI, explicit layout, atomics, and SIMD in controlled low-level boundaries.
+- [ ] Add task primitives, structured concurrency, async I/O, and cancellation.
+- [ ] Add VM verification, stack traces, resource limits, and embedding API.
+
+## Stage 3 — compiler backends
+
+- [ ] Define typed IR and backend contracts.
+- [ ] Add optimization passes with correctness tests.
+- [ ] Evaluate and select LLVM or Cranelift for native output.
+- [ ] Produce executable native artifacts on supported desktop targets.
+- [ ] Add WebAssembly/WASI output with capability-based host APIs.
+- [ ] Add debug symbols, source maps, and backend conformance tests.
+
+## Stage 4 — first-party toolchain
+
+- [ ] Project manifests, workspaces, and incremental builds.
+- [ ] Package manager with lockfile, checksums, caching, version resolution, and offline support.
+- [ ] Formatter, linter, test runner, coverage, documentation generator, and toolchain doctor.
+- [ ] Language server with completion, diagnostics, navigation, refactoring, and code actions.
+- [ ] Debug adapter, profiler, benchmark harness, and crash reports.
+- [ ] Editor extensions and templates.
+
+## Stage 5 — broad application and game ecosystem
+
+- [ ] Stable C ABI and bindings generator.
+- [ ] Networking, database, serialization, compression, crypto, and platform libraries.
+- [ ] Windowing, input, audio, rendering integration, asset pipeline, and game math libraries.
+- [ ] Hot-reload workflow, profiling integration, and frame/arena allocation patterns.
+- [ ] Mobile/embedded targets only after cross-platform runtime and packaging are reliable.
+
+## Release gates
+
+- **Prototype:** small examples compile and execute; semantics may change.
+- **Alpha:** core grammar and type system documented; diagnostics stable enough for feedback; tests cover language rules.
+- **Beta:** multiple backends, package tooling, debugger basics, cross-platform CI, and migration policy.
+- **1.0:** stable language specification, ABI policy, standard-library stability policy, security process, reproducible distribution, and supported platform matrix.
+
+Do not call the language feature-complete until these release gates are met. A large feature list without conformance tests is not evidence of maturity.
