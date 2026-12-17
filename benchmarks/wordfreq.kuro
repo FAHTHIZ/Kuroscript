@@ -1,0 +1,16 @@
+// Builds 300k pseudo-random words and counts them in a map.
+let syllables = ["ka", "ro", "mi", "su", "te", "no", "ha", "ru"]
+var seed = 12345
+var counts: [String: Int] = [:]
+for _i in 0..300000 {
+    var w = ""
+    for _k in 0..3 {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        w = w + syllables[(seed / 65536) % 8]
+    }
+    counts[w] = (counts[w] ?? 0) + 1
+}
+var best = ""
+var best_n = 0
+for w in counts { let c = counts[w] ?? 0; if c > best_n { best = w; best_n = c } }
+print("{counts.len()} {best} {best_n}")

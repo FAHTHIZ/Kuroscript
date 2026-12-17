@@ -20,6 +20,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -94,15 +95,31 @@ inline Int neg(Int a) { return sub(0, a); }
 inline Float fmod_(Float a, Float b) { return std::fmod(a, b); }
 
 // ---------------------------------------------------------------- collections (copy-on-write)
+// std::vector<bool> is a packed bitset whose elements are not addressable, so Bool array
+// elements are stored in a one-byte cell that converts to and from bool.
+struct BoolCell {
+    bool b = false;
+    BoolCell() = default;
+    BoolCell(bool x) : b(x) {}
+    operator bool&() { return b; }
+    operator const bool&() const { return b; }
+};
+template <class T> struct StoreOf { using type = T; };
+template <> struct StoreOf<bool> { using type = BoolCell; };
+template <class T> using Store = typename StoreOf<T>::type;
+
 template <class T> struct Array {
-    std::shared_ptr<std::vector<T>> p;
+    using Vec = std::vector<Store<T>>;
+    std::shared_ptr<Vec> p;
     Array() = default;
-    Array(std::initializer_list<T> items) : p(std::make_shared<std::vector<T>>(items)) {}
-    explicit Array(std::vector<T> items) : p(std::make_shared<std::vector<T>>(std::move(items))) {}
-    const std::vector<T>& v() const { static const std::vector<T> empty; return p ? *p : empty; }
-    std::vector<T>& mut() {
-        if (!p) p = std::make_shared<std::vector<T>>();
-        else if (p.use_count() > 1) p = std::make_shared<std::vector<T>>(*p);
+    Array(std::initializer_list<T> items) : p(std::make_shared<Vec>(items.begin(), items.end())) {}
+    explicit Array(Vec items) : p(std::make_shared<Vec>(std::move(items))) {}
+    template <class U, class = std::enable_if_t<!std::is_same<std::vector<U>, Vec>::value>>
+    explicit Array(const std::vector<U>& items) : p(std::make_shared<Vec>(items.begin(), items.end())) {}
+    const Vec& v() const { static const Vec empty; return p ? *p : empty; }
+    Vec& mut() {
+        if (!p) p = std::make_shared<Vec>();
+        else if (p.use_count() > 1) p = std::make_shared<Vec>(*p);
         return *p;
     }
     std::size_t size() const { return p ? p->size() : 0; }
@@ -157,6 +174,7 @@ inline std::size_t utf8_offset(const std::string& s, std::size_t index) {
 inline std::string to_str(Int v, bool = false) { return std::to_string(v); }
 inline std::string to_str(Float v, bool = false) { return format_float(v); }
 inline std::string to_str(Bool v, bool = false) { return v ? "true" : "false"; }
+inline std::string to_str(const BoolCell& v, bool = false) { return v.b ? "true" : "false"; }
 inline std::string to_str(const std::string& v, bool nested = false) { return nested ? quote(v) : v; }
 template <class Sig> std::string to_str(const std::function<Sig>&, bool = false) { return "<fn>"; }
 template <class T> std::string to_str(const Opt<T>& v, bool nested = false) { return v ? to_str(*v, nested) : std::string("null"); }
@@ -228,7 +246,7 @@ inline Bool write_file(const std::string& path, const std::string& s) {
     out.write(s.data(), static_cast<std::streamsize>(s.size()));
     return static_cast<bool>(out);
 }
-inline Array<String> args() { return Array<String>(std::vector<String>(g_args.begin(), g_args.end())); }
+inline Array<String> args() { return Array<String>(g_args); }
 inline Float clock() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count(); }
 inline Opt<String> env(const std::string& name) {
     const char* v = std::getenv(name.c_str());
@@ -304,9 +322,9 @@ template <class T> Array<T> arr_slice(const Array<T>& a, Int start, Int end) {
     const auto n = static_cast<Int>(a.size());
     if (start < 0 || end < start || end > n)
         fail("slice " + std::to_string(start) + ".." + std::to_string(end) + " is out of bounds for an array of length " + std::to_string(n));
-    return Array<T>(std::vector<T>(a.v().begin() + start, a.v().begin() + end));
+    return Array<T>(typename Array<T>::Vec(a.v().begin() + start, a.v().begin() + end));
 }
-template <class T> Array<T> arr_reversed(const Array<T>& a) { return Array<T>(std::vector<T>(a.v().rbegin(), a.v().rend())); }
+template <class T> Array<T> arr_reversed(const Array<T>& a) { return Array<T>(typename Array<T>::Vec(a.v().rbegin(), a.v().rend())); }
 inline bool sort_less(Int a, Int b) { return a < b; }
 inline bool sort_less(Float a, Float b) { return !std::isnan(a) && (std::isnan(b) || a < b); }
 inline bool sort_less(const String& a, const String& b) { return a < b; }
@@ -326,14 +344,14 @@ template <class T> Opt<T> arr_last(const Array<T>& a) { if (a.size() == 0) retur
 template <class T, class F> auto arr_map(const Array<T>& a, const F& f) {
     using R = decltype(f(std::declval<const T&>()));
     Array<T> keep = a;
-    std::vector<R> out;
+    typename Array<R>::Vec out;
     out.reserve(keep.size());
     for (auto& e : keep.v()) out.push_back(f(e));
     return Array<R>(std::move(out));
 }
 template <class T, class F> Array<T> arr_filter(const Array<T>& a, const F& f) {
     Array<T> keep = a;
-    std::vector<T> out;
+    typename Array<T>::Vec out;
     for (auto& e : keep.v()) if (f(e)) out.push_back(e);
     return Array<T>(std::move(out));
 }
@@ -349,12 +367,12 @@ template <class K, class V> Opt<V> map_remove(Map<K, V>& m, const K& k) {
     return r;
 }
 template <class K, class V> Array<K> map_keys(const Map<K, V>& m) {
-    std::vector<K> out;
+    typename Array<K>::Vec out;
     for (auto& kv : m.m()) out.push_back(kv.first);
     return Array<K>(std::move(out));
 }
 template <class K, class V> Array<V> map_values(const Map<K, V>& m) {
-    std::vector<V> out;
+    typename Array<V>::Vec out;
     for (auto& kv : m.m()) out.push_back(kv.second);
     return Array<V>(std::move(out));
 }
