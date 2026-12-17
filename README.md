@@ -1,72 +1,111 @@
 # KuroScript
 
-An experimental general-purpose programming language. The long-term goal is one approachable language for applications, automation, systems software, and game development, supported by a complete compiler, runtime, standard library, package system, and developer toolchain.
+An experimental, statically typed, general-purpose programming language with a bytecode VM
+for fast iteration and a native backend that produces real executables.
 
-> Status: early prototype (`0.1.0-dev`). Syntax and bytecode are provisional. This is a working first slice, not a production-ready language.
+> Status: `0.2.0-dev`. The core language, both backends and the first tools work and are
+> tested in CI, but KuroScript is **not production-ready**: there are no generics, traits,
+> package manager or standard library modules yet. [STATUS.md](STATUS.md) is the honest,
+> itemised record of what is done, in progress and planned.
+
+## A short tour
+
+```kuro
+// Structs, enums with payloads, exhaustive match, optionals, closures.
+struct Point { x: Int, y: Int }
+
+enum Shape {
+    Circle(Int)
+    Rect(Point, Point)
+}
+
+fn area(s: Shape) -> Int {
+    return match s {
+        Shape.Circle(r) => 3 * r * r,
+        Shape.Rect(a, b) => (b.x - a.x) * (b.y - a.y),
+    }
+}
+
+let shapes = [Shape.Circle(2), Shape.Rect(Point { x: 0, y: 0 }, Point { x: 3, y: 4 })]
+var total = 0
+for s in shapes { total += area(s) }
+print("total area: {total}")
+
+let ages = ["ada": 36, "linus": 21]
+let age = ages["grace"] ?? 0 // map lookups return an optional
+print("grace: {age}")
+
+let big = shapes.map(fn(s: Shape) -> Int { return area(s) }).filter(fn(a: Int) -> Bool { return a > 11 })
+print(big)
+```
+
+Output (identical on the VM and as a native executable):
+
+```text
+total area: 24
+grace: 0
+[12, 12]
+```
+
+What the checker guarantees for this program: every `match` is exhaustive, `ages["grace"]`
+has type `Int?` and cannot be used as an `Int` without `??` or `if let`, `let` bindings
+cannot be reassigned, and there is no implicit truthiness or Int/Float mixing. At run time,
+Int arithmetic is overflow-checked and array indexing is bounds-checked; failures print a
+stack trace and exit with status 1.
 
 ## What exists now
 
-The dependency-free C++17 prototype includes its own lexer, parser, AST, bytecode compiler, versioned bytecode file format, stack virtual machine, disassembler, and line-oriented REPL.
+- **Language:** `let`/`var`, Int/Float/Bool/String, arrays, sorted maps, structs, enums with
+  payloads, `impl` methods (including `var self` mutating methods), `match` with exhaustiveness
+  checking, optionals (`T?`, `??`, `if let`), closures, `const` with compile-time evaluation,
+  string interpolation, `test` blocks, relative `import "file.kuro"`. Values have copy-on-write
+  value semantics; there is no garbage collector and no borrow checker.
+- **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
+  verified bytecode format, and a native backend that emits C++17 and calls the system C++
+  compiler (the approach Nim uses).
+- **Tools:** `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`.
+- **Testing:** front-end unit tests, CLI integration tests, a conformance suite that runs every
+  program on both backends and compares output, stderr and exit code, an ASan/UBSan CI job,
+  and a test that type-checks every `kuro` code block in this repository's Markdown files
+  (and compares the output where one is shown).
 
-Implemented: `let` variables, reassignment, numbers, strings, booleans, `null`, arithmetic, comparisons, short-circuit logic, `if`/`else`, `while`, `print()`, `len()`, `type()`, source diagnostics, `.kbc` compilation/execution, and disassembly.
-
-Not implemented yet: user functions, static type checking, structs/enums, generics, modules, async/concurrency, native machine-code output, standard library, package manager, debugger, formatter, LSP/autocomplete, and game libraries. These are planned, not current features.
+Not implemented yet (planned, see [docs/roadmap.md](docs/roadmap.md)): generics, traits,
+error-handling types, async and structured concurrency, FFI, reflection, a package manager,
+a language server, a debugger, a WebAssembly backend and self-hosting.
 
 ## Build
 
-Requirements: C++17 compiler, CMake 3.16+, and Python 3 for integration tests.
+Requirements: a C++17 compiler, CMake 3.16+, and Python 3 for the tests. `kuro build`
+additionally needs a GCC- or Clang-compatible C++ compiler on `PATH` (or set `KURO_CXX`).
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Use
 
 ```sh
-kuro run examples/hello.kuro
-kuro check examples/hello.kuro
-kuro compile examples/hello.kuro -o hello.kbc
-kuro run hello.kbc
-kuro disasm hello.kbc
-kuro repl
+build/kuro run examples/tour.kuro          # compile to bytecode and run on the VM
+build/kuro check examples/tour.kuro        # type check only
+build/kuro build examples/tour.kuro -o tour && ./tour   # native executable
+build/kuro test file.kuro                  # run `test "name" { ... }` blocks
+build/kuro fmt --check .                   # report files that need formatting
+build/kuro compile examples/tour.kuro -o tour.kbc && build/kuro run tour.kbc
 ```
 
-Example:
+## Performance
 
-```kuro
-let language = "KuroScript";
-print("Hello from " + language + "!");
-let width = 6;
-let area = width * width;
-if (area == 36) {
-    print("The condition is true.");
-}
-let counter = 0;
-while (counter < 3) {
-    print(counter);
-    counter = counter + 1;
-}
-```
+Measured numbers (not estimates) against Python, Node.js and C are in
+[benchmarks/README.md](benchmarks/README.md). In short: native KuroScript is close to C on
+Float-heavy code and faster than Node.js on the five programs there; the bytecode VM is in
+CPython's range, faster on some programs and slower on call-heavy ones.
 
-Statements currently end in semicolons. Blocks use braces. Conditions must be `Bool`; implicit truthiness is not supported.
+## Documentation
 
-## Design direction
+[Language design](docs/language-design.md) · [Architecture](docs/architecture.md) ·
+[Research notes](docs/research-notes.md) · [Roadmap](docs/roadmap.md) · [Status](STATUS.md)
 
-The proposed production language is statically typed with local type inference, explicit error handling, null safety, strong diagnostics, and a safe-by-default memory model. The ownership/allocator model is not frozen until it has been formally designed and tested. The long-term toolchain includes native and WebAssembly targets, standard library, reproducible package/build manager, LSP, formatter, linter, test runner, docs generator, debugger, profiler, FFI, and game-development libraries.
-
-See [language design](docs/language-design.md), [architecture](docs/architecture.md), [research notes](docs/research-notes.md), and [roadmap](docs/roadmap.md).
-
-## Design references
-
-- Rust: https://doc.rust-lang.org/book/
-- Go: https://go.dev/ref/spec
-- Zig: https://ziglang.org/documentation/master/
-- Swift: https://docs.swift.org/swift-book/documentation/the-swift-programming-language/
-- Kotlin: https://kotlinlang.org/docs/home.html
-- Language Server Protocol: https://microsoft.github.io/language-server-protocol/
-- LLVM: https://llvm.org/docs/
-- WASI: https://github.com/WebAssembly/WASI
-
-Feature claims must be backed by implementation, tests, and documentation. A large feature list without conformance tests is not evidence of maturity.
+Feature claims must be backed by implementation, tests and documentation. A large feature
+list without conformance tests is not evidence of maturity.

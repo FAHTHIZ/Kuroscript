@@ -4,9 +4,12 @@
 #include "driver/native.hpp"
 #include "driver/pipeline.hpp"
 #include "runtime/vm.hpp"
+#include "tools/format.hpp"
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -32,6 +35,7 @@ void usage(std::ostream& out) {
            "  kuro build <file.kuro> [-o <exe>] [--cxx <compiler>] [-O0|-O1|-O2|-O3] [--keep-cpp]\n"
            "                                             Compile to a native executable (via C++17)\n"
            "  kuro emit-cpp <file.kuro> [-o <dir>]       Write the generated C++ and runtime headers\n"
+           "  kuro fmt [--check|--stdout] [paths...]     Format .kuro files in place (default: .)\n"
            "  kuro disasm <file.kbc|file.kuro>           Print bytecode in readable form\n"
            "  kuro version                               Print the toolchain version\n"
            "  kuro help                                  Show this message\n";
@@ -216,6 +220,62 @@ int cmd_test(const std::vector<std::string>& args) {
     return passed == m.tests.size() ? 0 : 1;
 }
 
+// Collects .kuro files from files and directories (recursively, skipping hidden and
+// build directories), in a stable order.
+std::vector<std::string> kuro_files(const std::vector<std::string>& paths) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> out;
+    for (const auto& p : paths) {
+        std::error_code ec;
+        if (fs::is_directory(p, ec)) {
+            std::vector<std::string> found;
+            for (auto it = fs::recursive_directory_iterator(p, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                const std::string name = it->path().filename().string();
+                if (it->is_directory(ec) && (name.rfind('.', 0) == 0 || name == "build" || name.find(".kuro-build") != std::string::npos)) {
+                    it.disable_recursion_pending();
+                    continue;
+                }
+                if (it->is_regular_file(ec) && it->path().extension() == ".kuro") found.push_back(it->path().generic_string());
+            }
+            std::sort(found.begin(), found.end());
+            out.insert(out.end(), found.begin(), found.end());
+        } else {
+            out.push_back(p);
+        }
+    }
+    return out;
+}
+
+int cmd_fmt(const std::vector<std::string>& args) {
+    bool check = false, to_stdout = false;
+    std::vector<std::string> paths;
+    for (const auto& a : args) {
+        if (a == "--check") check = true;
+        else if (a == "--stdout") to_stdout = true;
+        else if (!a.empty() && a[0] == '-') { std::cerr << "error: unknown option '" << a << "'\n"; return kUsage; }
+        else paths.push_back(a);
+    }
+    if (paths.empty()) paths.push_back(".");
+    int status = 0;
+    std::size_t changed = 0;
+    for (const auto& file : kuro_files(paths)) {
+        std::string text;
+        if (!read_text_file(file, text)) { std::cerr << "error: cannot read '" << file << "'\n"; status = 1; continue; }
+        const FormatResult r = format_source(text);
+        if (!r.ok) { std::cerr << file << ": " << r.error << "\n"; status = 1; continue; }
+        if (to_stdout) { std::cout << r.output; continue; }
+        if (r.output == text) continue;
+        ++changed;
+        if (check) { std::cout << file << "\n"; status = status ? status : 1; continue; }
+        std::ofstream out(file, std::ios::binary);
+        out << r.output;
+        if (!out) { std::cerr << "error: cannot write '" << file << "'\n"; status = 1; continue; }
+        std::cout << "formatted " << file << "\n";
+    }
+    if (check && changed) std::cerr << changed << " file" << (changed == 1 ? "" : "s") << " would be reformatted\n";
+    return status;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -228,6 +288,7 @@ int main(int argc, char** argv) {
         if (cmd == "check") return cmd_check(args);
         if (cmd == "compile") return cmd_compile(args);
         if (cmd == "disasm") return cmd_disasm(args);
+        if (cmd == "fmt") return cmd_fmt(args);
         if (cmd == "test") return cmd_test(args);
         if (cmd == "build") return cmd_build(args);
         if (cmd == "emit-cpp") return cmd_emit_cpp(args);

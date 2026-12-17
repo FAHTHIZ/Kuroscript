@@ -36,6 +36,7 @@ add_library(kuro_core STATIC
     src/backend/bytecode.cpp
     src/backend/codegen.cpp
     src/backend/cpp_emit.cpp
+    src/tools/format.cpp
     src/runtime/vm.cpp
     src/driver/pipeline.cpp
 )
@@ -74,6 +75,10 @@ if(BUILD_TESTING)
         add_test(
             NAME kuroscript_integration
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py $<TARGET_FILE:kuro>
+        )
+        add_test(
+            NAME doc_examples
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_docs.py $<TARGET_FILE:kuro>
         )
         # VM and native backends must produce identical, golden output.
         add_test(
