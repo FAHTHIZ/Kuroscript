@@ -395,8 +395,11 @@ private:
         const int idx = static_cast<int>(P.fns.size());
         d->index = idx;
         P.fns.push_back(std::move(info));
+        const int owner_def = owner < 0 ? -1
+                              : owner_is_enum ? enum_def[static_cast<std::size_t>(owner)]
+                                              : struct_def[static_cast<std::size_t>(owner)];
         fn_def.push_back(add_def(d->name, owner >= 0 ? SymKind::Method : SymKind::Function,
-                                 signature(P.fns.back()), d->name_span, d->doc));
+                                 signature(P.fns.back()), d->name_span, d->doc, owner_def));
         return idx;
     }
 
