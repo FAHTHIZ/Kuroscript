@@ -1,0 +1,21 @@
+// A first KuroScript program.
+let language = "KuroScript";
+print("Hello from " + language + "!");
+
+let width = 6;
+let area = width * width;
+print(area);
+
+if (area == 36) {
+    print("The condition is true.");
+} else {
+    print("Something went wrong.");
+}
+
+let counter = 0;
+while (counter < 3) {
+    print(counter);
+    counter = counter + 1;
+}
+
+print(len(language));
