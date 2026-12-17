@@ -212,7 +212,7 @@ private:
             emit(Op::Store, b);
             const std::size_t top = here();
             if (s.range_inclusive) {
-                emit(Op::Load, a); emit(Op::Load, b); emit(Op::Le);
+                emit(Op::Load, a); emit(Op::Load, b); emit(Op::LeI);
             } else {
                 emit(Op::LtLocals, a, b);
             }
@@ -224,7 +224,7 @@ private:
             const std::size_t cont = here();
             if (s.range_inclusive) {
                 // stop before incrementing past the bound so `..=` works up to Int.max
-                emit(Op::Load, a); emit(Op::Load, b); emit(Op::Eq);
+                emit(Op::Load, a); emit(Op::Load, b); emit(Op::EqI);
                 loops_.back().breaks.push_back(emit(Op::JumpIfTrue));
             }
             emit(Op::IncLocal, a, 1);
@@ -287,6 +287,8 @@ private:
         }
     }
 
+    static bool is_int(const TypeP& t) { return t && t->kind == TK::Int; }
+
     Op arith(const std::string& op, TypeP t) {
         const bool f = t && t->kind == TK::Float;
         if (op == "+") return t && t->kind == TK::String ? Op::Concat : f ? Op::AddF : Op::AddI;
@@ -300,6 +302,13 @@ private:
         Expr& target = *s.target;
         const bool compound = s.assign_op != "=";
         if (target.kind == Expr::Kind::Ident) {
+            // `x += k` / `x -= k` on an Int local with a literal becomes one instruction.
+            if ((s.assign_op == "+=" || s.assign_op == "-=") && is_int(target.type) &&
+                s.expr->kind == Expr::Kind::Int && s.expr->int_value > -(1LL << 30) && s.expr->int_value < (1LL << 30)) {
+                const auto k = static_cast<std::int32_t>(s.expr->int_value);
+                emit(Op::IncLocal, target.ref_id, s.assign_op == "+=" ? k : -k);
+                return;
+            }
             if (compound) {
                 emit(Op::Load, target.ref_id);
                 expr(*s.expr);
@@ -356,12 +365,14 @@ private:
                 expr(*e.left);
                 expr(*e.right);
                 const std::string& op = e.op;
-                if (op == "==") emit(Op::Eq);
-                else if (op == "!=") emit(Op::Ne);
-                else if (op == "<") emit(Op::Lt);
-                else if (op == "<=") emit(Op::Le);
-                else if (op == ">") emit(Op::Gt);
-                else if (op == ">=") emit(Op::Ge);
+                // Comparisons whose operands are statically Int skip the generic dispatch.
+                const bool ints = is_int(e.left->type) && is_int(e.right->type);
+                if (op == "==") emit(ints ? Op::EqI : Op::Eq);
+                else if (op == "!=") emit(ints ? Op::NeI : Op::Ne);
+                else if (op == "<") emit(ints ? Op::LtI : Op::Lt);
+                else if (op == "<=") emit(ints ? Op::LeI : Op::Le);
+                else if (op == ">") emit(ints ? Op::GtI : Op::Gt);
+                else if (op == ">=") emit(ints ? Op::GeI : Op::Ge);
                 else emit(arith(op, e.type));
                 return;
             }
@@ -394,6 +405,12 @@ private:
                 emit(Op::GetField, e.field_index);
                 return;
             case Expr::Kind::Index:
+                if (e.left->kind == Expr::Kind::Ident && e.left->ref == RefKind::Local) {
+                    expr(*e.right);
+                    at(e.span);
+                    emit(Op::IndexLocal, e.left->ref_id);
+                    return;
+                }
                 expr(*e.left);
                 expr(*e.right);
                 emit(Op::Index);

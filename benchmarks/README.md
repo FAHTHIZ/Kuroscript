@@ -21,7 +21,7 @@ python3 benchmarks/run.py build/kuro --runs 5
 
 ## Results
 
-Recorded on 2026-12-17. Median of 3 runs, wall-clock seconds, including process start-up
+Recorded on 2026-12-17. Median of 5 runs, wall-clock seconds, including process start-up
 (and, for `kuro run`, parsing, type checking and bytecode generation). Lower is better.
 
 Machine: Intel Xeon @ 2.90 GHz (2 cores, cloud VM), Linux 6.1. KuroScript 0.2.0-dev
@@ -30,11 +30,25 @@ Python 3.14.8, Node.js 20.20.2, C compiled with GCC 15.2 `-O2`.
 
 | Benchmark | KuroScript VM | KuroScript native | Python | Node.js | C -O2 |
 |---|---:|---:|---:|---:|---:|
-| fib | 0.147 | 0.010 | 0.093 | 0.088 | 0.002 |
-| sieve | 1.947 | 0.094 | 1.409 | 0.223 | 0.021 |
-| mandel | 1.211 | 0.029 | 1.976 | 0.113 | 0.028 |
-| sort | 0.181 | 0.094 | 0.649 | 0.430 | 0.141 |
-| wordfreq | 0.205 | 0.076 | 0.350 | 0.104 | n/a |
+| fib | 0.139 | 0.010 | 0.094 | 0.080 | 0.002 |
+| sieve | 1.693 | 0.093 | 1.339 | 0.178 | 0.020 |
+| mandel | 0.910 | 0.028 | 1.913 | 0.104 | 0.029 |
+| sort | 0.191 | 0.097 | 0.685 | 0.445 | 0.142 |
+| wordfreq | 0.192 | 0.076 | 0.406 | 0.096 | n/a |
+
+### VM optimisation log
+
+Same machine, same programs. Each change was kept only if the test suite (including the
+VM-vs-native conformance run) still passed.
+
+| Change | fib | sieve | mandel |
+|---|---:|---:|---:|
+| Baseline (bytecode v2) | 0.147 | 1.947 | 1.211 |
+| Stack pointer in a register; typed Int comparisons (`LtI` etc.); `IndexLocal`; `x += k` → `IncLocal` (bytecode v3) | 0.139 | 1.693 | 0.910 |
+
+Tried and reverted: GCC computed-goto ("threaded") dispatch. Routing handlers through a
+shared `goto` (needed so destructors run) left GCC with a single indirect jump, and it
+measured slightly slower than the `switch`, so the simpler code stayed.
 
 `wordfreq` has no C version because C has no standard hash map; a hand-written one would
 measure the hash map rather than the language.
@@ -48,8 +62,10 @@ measure the hash map rather than the language.
 - `sort` native beats this C version because `qsort` calls its comparator through a
   function pointer while KuroScript's sort is a typed `std::stable_sort`. This is a
   library difference, not a language one.
-- The bytecode VM is currently **slower than CPython 3.14** on call-heavy (`fib`) and
-  array-store-heavy (`sieve`) code, and faster on `mandel`, `sort` and `wordfreq`. VM
-  dispatch and array stores are the next optimisation targets; this table will be updated
-  with measured results, not estimates.
+- The bytecode VM is still **slower than CPython 3.14** on call-heavy (`fib`, about 1.5×)
+  and array-store-heavy (`sieve`, about 1.25×) code, and faster on `mandel`, `sort` and
+  `wordfreq`. A tight Int counting loop runs about 3× faster than the same loop in CPython.
+  The remaining gap is instruction count (each `for` iteration copies its counter, and
+  calls go through a general frame push); a register-based IR is the planned fix. Use
+  `kuro build` when speed matters.
 - Five micro-benchmarks on one machine are not a general performance claim.

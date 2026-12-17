@@ -148,7 +148,7 @@ bool deserialize(const std::vector<std::uint8_t>& data, Module& m, std::string& 
     if (data.size() < 8 || std::memcmp(data.data(), "KURO", 4) != 0) { error = "not a KuroScript bytecode file (bad magic)"; return false; }
     r.pos = 4;
     const std::uint32_t version = r.u32();
-    if (version != kVersion) {
+    if (version < kMinVersion || version > kVersion) {
         error = "unsupported bytecode version " + std::to_string(version) + " (this toolchain reads version " + std::to_string(kVersion) + ")";
         return false;
     }
@@ -310,7 +310,10 @@ bool verify(Module& m, std::string& error) {
                 case Op::AddF: case Op::SubF: case Op::MulF: case Op::DivF: case Op::ModF:
                 case Op::Concat: case Op::Eq: case Op::Ne: case Op::Lt: case Op::Le: case Op::Gt: case Op::Ge:
                 case Op::Index:
+                case Op::EqI: case Op::NeI: case Op::LtI: case Op::LeI: case Op::GtI: case Op::GeI:
                     pop = 2; push = 1; break;
+                case Op::IndexLocal: if (!slot_ok(in.a)) return fail(&f, pc, "slot out of range");
+                    pop = 1; push = 1; break;
                 case Op::NegI: case Op::NegF: case Op::Not: case Op::IsNull: case Op::EnumTag: case Op::Len: case Op::ToStr:
                     pop = 1; push = 1; break;
                 case Op::GetField: case Op::EnumField:

@@ -1,4 +1,4 @@
-// KuroScript bytecode (format version 2): a typed, stack-based instruction set.
+// KuroScript bytecode (format version 3): a typed, stack-based instruction set.
 //
 // Every instruction has up to three 32-bit operands. Locals live in per-frame slots; the
 // operand stack holds temporaries. Mutation of nested storage (a.b[i].c = v, xs.push(1))
@@ -12,7 +12,8 @@
 
 namespace kuro::bc {
 
-constexpr std::uint32_t kVersion = 2;
+constexpr std::uint32_t kVersion = 3;
+constexpr std::uint32_t kMinVersion = 2; // v3 only added instructions
 
 #define KURO_OPCODES(X)                                                        \
     X(Const, 1)        /* a=const index           push constant           */ \
@@ -60,7 +61,14 @@ constexpr std::uint32_t kVersion = 2;
     X(MatchFail, 0)                                                            \
     X(IncLocal, 2)     /* a=slot b=immediate: slot += b (checked Int)      */ \
     X(LoadField, 2)    /* a=slot b=field: push slots[a].fields[b]          */ \
-    X(LtLocals, 2)     /* a=slot b=slot: push slots[a] < slots[b] (Int)    */
+    X(LtLocals, 2)     /* a=slot b=slot: push slots[a] < slots[b] (Int)    */ \
+    X(EqI, 0)          /* typed Int comparisons (operands known Int)       */ \
+    X(NeI, 0)                                                                  \
+    X(LtI, 0)                                                                  \
+    X(LeI, 0)                                                                  \
+    X(GtI, 0)                                                                  \
+    X(GeI, 0)                                                                  \
+    X(IndexLocal, 1)   /* a=slot: push slots[a][pop] without copying slots[a] */
 
 enum class Op : std::uint8_t {
 #define KURO_ENUM(name, n) name,
