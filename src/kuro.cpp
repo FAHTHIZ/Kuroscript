@@ -583,6 +583,10 @@ public:
             if (const auto* boolean = std::get_if<bool>(&value)) return *boolean;
             runtime_error(instruction, "expected Bool, received " + value_type(value));
         };
+        auto push_finite = [&](double value, const Instruction& instruction) {
+            if (!std::isfinite(value)) runtime_error(instruction, "numeric overflow produced a non-finite value");
+            stack.emplace_back(value);
+        };
         while (ip < code.size()) {
             const Instruction& instruction = code[ip++];
             switch (instruction.op) {
@@ -607,7 +611,7 @@ public:
                     stack.push_back(stack.back()); break;
                 case Op::Negate: {
                     const double value = require_number(pop(instruction), instruction);
-                    stack.emplace_back(-value); break;
+                    push_finite(-value, instruction); break;
                 }
                 case Op::Not: {
                     const bool value = require_bool(pop(instruction), instruction);
@@ -616,7 +620,7 @@ public:
                 case Op::Add: {
                     Value right = pop(instruction); Value left = pop(instruction);
                     if (const auto* a = std::get_if<double>(&left)) {
-                        if (const auto* b = std::get_if<double>(&right)) { stack.emplace_back(*a + *b); break; }
+                        if (const auto* b = std::get_if<double>(&right)) { push_finite(*a + *b, instruction); break; }
                     }
                     if (const auto* a = std::get_if<std::string>(&left)) {
                         if (const auto* b = std::get_if<std::string>(&right)) { stack.emplace_back(*a + *b); break; }
@@ -626,11 +630,11 @@ public:
                 case Op::Subtract: case Op::Multiply: case Op::Divide: {
                     const double right = require_number(pop(instruction), instruction);
                     const double left = require_number(pop(instruction), instruction);
-                    if (instruction.op == Op::Subtract) stack.emplace_back(left - right);
-                    else if (instruction.op == Op::Multiply) stack.emplace_back(left * right);
+                    if (instruction.op == Op::Subtract) push_finite(left - right, instruction);
+                    else if (instruction.op == Op::Multiply) push_finite(left * right, instruction);
                     else {
                         if (right == 0.0) runtime_error(instruction, "division by zero");
-                        stack.emplace_back(left / right);
+                        push_finite(left / right, instruction);
                     }
                     break;
                 }
@@ -739,6 +743,8 @@ void write_value(std::ostream& out, const Value& value) {
     else { write_u8(out, 4); write_string(out, std::get<std::string>(value)); }
 }
 void write_bytecode(const std::vector<Instruction>& code, const std::filesystem::path& path) {
+    if (code.size() > std::numeric_limits<std::uint32_t>::max())
+        throw std::runtime_error("program has too many bytecode instructions");
     std::ofstream out(path, std::ios::binary);
     if (!out) throw std::runtime_error("cannot open output file '" + path.string() + "'");
     out.write("KURO", 4); write_u8(out, 1); write_u32(out, static_cast<std::uint32_t>(code.size()));
@@ -783,12 +789,16 @@ Value read_value(std::istream& in) {
     }
 }
 std::vector<Instruction> read_bytecode(const std::filesystem::path& path) {
+    std::error_code size_error;
+    const auto file_size = std::filesystem::file_size(path, size_error);
+    if (!size_error && file_size > 64ULL * 1024ULL * 1024ULL)
+        throw std::runtime_error("bytecode file exceeds the 64 MiB development limit");
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("cannot open bytecode file '" + path.string() + "'");
     char magic[4]{}; in.read(magic, 4);
     if (!in || std::string(magic, 4) != "KURO") throw std::runtime_error("not a Kuro bytecode file");
     const auto version = read_u8(in); if (version != 1) throw std::runtime_error("unsupported Kuro bytecode version " + std::to_string(version));
-    const auto count = read_u32(in); if (count > 10'000'000) throw std::runtime_error("bytecode instruction count exceeds safety limit");
+    const auto count = read_u32(in); if (count > 1'000'000) throw std::runtime_error("bytecode instruction count exceeds safety limit");
     std::vector<Instruction> code; code.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         Instruction item;
