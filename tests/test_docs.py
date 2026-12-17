@@ -18,7 +18,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BLOCK = re.compile(r"^```kuro\n(.*?)^```\n(?:\s*Output[^\n]*\n+```text\n(.*?)^```)?", re.S | re.M)
-SKIP = {"build", ".git", "node_modules"}
+SKIP = {"build", "target", ".git", "node_modules"}
 
 
 def main() -> int:
