@@ -40,6 +40,8 @@ add_library(kuro_core STATIC
     src/backend/cpp_emit.cpp
     src/tools/format.cpp
     src/tools/lsp.cpp
+    src/tools/docgen.cpp
+    src/driver/project.cpp
     src/support/json.cpp
     src/runtime/vm.cpp
     src/driver/pipeline.cpp

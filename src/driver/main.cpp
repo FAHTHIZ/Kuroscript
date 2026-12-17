@@ -3,7 +3,9 @@
 #include "backend/codegen.hpp"
 #include "driver/native.hpp"
 #include "driver/pipeline.hpp"
+#include "driver/project.hpp"
 #include "runtime/vm.hpp"
+#include "tools/docgen.hpp"
 #include "tools/format.hpp"
 #include "tools/lsp.hpp"
 
@@ -44,6 +46,10 @@ void usage(std::ostream& out) {
            "  kuro fmt [--check|--stdout] [paths...]     Format .kuro files in place (default: .)\n"
            "  kuro lsp                                   Run the language server on stdin/stdout\n"
            "  kuro disasm <file.kbc|file.kuro>           Print bytecode in readable form\n"
+           "\n"
+           "Inside a project, `run`, `check`, `test`, `build` and `doc` may omit the file: they use the\n"
+           "entry from the nearest kuro.toml (`kuro run -- args...` passes arguments). Project builds\n"
+           "and docs go to target/.\n\n"
            "  kuro version                               Print the toolchain version\n"
            "  kuro help                                  Show this message\n";
 }
@@ -87,8 +93,28 @@ bool load_module(const std::string& path, bc::Module& m, bool warnings = true) {
     return compile_to_bytecode(path, data, m, warnings);
 }
 
-int cmd_run(const std::vector<std::string>& args) {
-    if (args.empty()) { usage(std::cerr); return kUsage; }
+// When no input file is given, falls back to the entry file of the enclosing project.
+bool project_entry(std::string& input, Project* project_out = nullptr) {
+    Project p;
+    std::string error;
+    if (!find_project(".", p, error)) {
+        if (!error.empty()) std::cerr << "error: " << error << "\n";
+        else std::cerr << "error: no input file given and no kuro.toml found in this directory or its parents\n";
+        return false;
+    }
+    input = p.entry_path();
+    if (project_out) *project_out = p;
+    return true;
+}
+
+int cmd_run(const std::vector<std::string>& args_in) {
+    std::vector<std::string> args = args_in;
+    if (args.empty() || args[0] == "--") {
+        std::string entry;
+        if (!project_entry(entry)) return 1;
+        if (!args.empty()) args.erase(args.begin());
+        args.insert(args.begin(), entry);
+    }
     bc::Module m;
     if (!load_module(args[0], m)) return 1;
     rt::VMOptions opts;
@@ -97,7 +123,9 @@ int cmd_run(const std::vector<std::string>& args) {
     return vm.run_main();
 }
 
-int cmd_check(const std::vector<std::string>& args) {
+int cmd_check(const std::vector<std::string>& args_in) {
+    std::vector<std::string> args = args_in;
+    if (args.empty()) { std::string e; if (!project_entry(e)) return 1; args.push_back(e); }
     if (args.size() != 1) { usage(std::cerr); return kUsage; }
     std::string text;
     if (!read_text_file(args[0], text)) { std::cerr << "error: cannot read '" << args[0] << "'\n"; return 1; }
@@ -168,7 +196,18 @@ int cmd_build(const std::vector<std::string>& args) {
         else if (input.empty() && !a.empty() && a[0] != '-') input = a;
         else { usage(std::cerr); return kUsage; }
     }
-    if (input.empty()) { usage(std::cerr); return kUsage; }
+    if (input.empty()) {
+        Project p;
+        if (!project_entry(input, &p)) return 1;
+        if (o.output.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(p.target_dir(), ec);
+            o.output = p.target_dir() + "/" + p.name;
+#if defined(_WIN32)
+            o.output += ".exe";
+#endif
+        }
+    }
     if (o.output.empty()) {
         o.output = strip_extension(input);
 #if defined(_WIN32)
@@ -208,7 +247,9 @@ int cmd_disasm(const std::vector<std::string>& args) {
     return 0;
 }
 
-int cmd_test(const std::vector<std::string>& args) {
+int cmd_test(const std::vector<std::string>& args_in) {
+    std::vector<std::string> args = args_in;
+    if (args.empty()) { std::string e; if (!project_entry(e)) return 1; args.push_back(e); }
     if (args.size() != 1) { usage(std::cerr); return kUsage; }
     bc::Module m;
     if (!load_module(args[0], m)) return 1;
@@ -238,7 +279,7 @@ std::vector<std::string> kuro_files(const std::vector<std::string>& paths) {
             std::vector<std::string> found;
             for (auto it = fs::recursive_directory_iterator(p, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 const std::string name = it->path().filename().string();
-                if (it->is_directory(ec) && (name.rfind('.', 0) == 0 || name == "build" || name.find(".kuro-build") != std::string::npos)) {
+                if (it->is_directory(ec) && (name.rfind('.', 0) == 0 || name == "build" || name == "target" || name.find(".kuro-build") != std::string::npos)) {
                     it.disable_recursion_pending();
                     continue;
                 }
@@ -283,6 +324,58 @@ int cmd_fmt(const std::vector<std::string>& args) {
     return status;
 }
 
+int cmd_new(const std::vector<std::string>& args) {
+    if (args.size() != 1 || args[0].empty() || args[0][0] == '-') { usage(std::cerr); return kUsage; }
+    std::string error;
+    if (!create_project(args[0], error)) { std::cerr << "error: " << error << "\n"; return 1; }
+    std::cout << "created project '" << std::filesystem::path(args[0]).filename().string() << "' in " << args[0] << "\n"
+              << "next: cd " << args[0] << " && kuro run\n";
+    return 0;
+}
+
+int cmd_doc(const std::vector<std::string>& args) {
+    std::string input, dir;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "-o" && i + 1 < args.size()) dir = args[++i];
+        else if (input.empty() && !args[i].empty() && args[i][0] != '-') input = args[i];
+        else { usage(std::cerr); return kUsage; }
+    }
+    if (input.empty()) {
+        Project p;
+        if (!project_entry(input, &p)) return 1;
+        if (dir.empty()) dir = p.target_dir() + "/doc";
+    }
+    if (dir.empty()) dir = "doc";
+    std::string text;
+    if (!read_text_file(input, text)) { std::cerr << "error: cannot read '" << input << "'\n"; return 1; }
+    Compilation c;
+    CompileOptions opts;
+    opts.check.warn_unused = false;
+    compile_source(c, input, text, opts);
+    render_all(std::cerr, c.sources, c.diags);
+    if (!c.ok) {
+        std::cerr << c.diags.error_count() << " error" << (c.diags.error_count() == 1 ? "" : "s") << " found\n";
+        return 1;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec) { std::cerr << "error: cannot create '" << dir << "': " << ec.message() << "\n"; return 1; }
+    const auto pages = generate_docs(c);
+    std::vector<std::string> written;
+    for (const auto& page : pages) {
+        std::string file = page.name + ".md";
+        // Distinct files can share a stem (a/util.kuro, b/util.kuro); keep names unique.
+        for (int n = 2; std::find(written.begin(), written.end(), file) != written.end(); ++n)
+            file = page.name + "-" + std::to_string(n) + ".md";
+        written.push_back(file);
+        std::ofstream out(std::filesystem::path(dir) / file, std::ios::binary);
+        out << page.markdown;
+        if (!out) { std::cerr << "error: cannot write '" << dir << "/" << file << "'\n"; return 1; }
+    }
+    std::cout << "wrote " << written.size() << " page" << (written.size() == 1 ? "" : "s") << " to " << dir << "\n";
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -296,6 +389,8 @@ int main(int argc, char** argv) {
         if (cmd == "compile") return cmd_compile(args);
         if (cmd == "disasm") return cmd_disasm(args);
         if (cmd == "fmt") return cmd_fmt(args);
+        if (cmd == "new") return cmd_new(args);
+        if (cmd == "doc") return cmd_doc(args);
         if (cmd == "lsp") {
 #ifdef _WIN32
             _setmode(_fileno(stdin), _O_BINARY);

@@ -2,7 +2,9 @@
 """Black-box tests for the KuroScript command-line tool."""
 from __future__ import annotations
 
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,10 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         check=False,
     )
+
+
+def run_in(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(BINARY), *map(str, args)], text=True, capture_output=True, check=False, cwd=cwd)
 
 
 def require(condition: bool, message: str) -> None:
@@ -112,6 +118,45 @@ def main() -> int:
         broken.write_text('print("unterminated)\n', encoding="utf-8")
         bad = run("fmt", str(broken))
         require(bad.returncode == 1 and broken.read_text(encoding="utf-8") == 'print("unterminated)\n', "fmt touched a file with lex errors")
+
+    with tempfile.TemporaryDirectory() as proj_dir:
+        root = pathlib.Path(proj_dir)
+        created = run_in(root, "new", "demo")
+        require(created.returncode == 0, f"kuro new failed: {created.stderr}")
+        demo = root / "demo"
+        for rel in ("kuro.toml", "src/main.kuro", ".gitignore", "README.md"):
+            require((demo / rel).is_file(), f"kuro new did not create {rel}")
+        require(run_in(root, "new", "demo").returncode == 1, "kuro new overwrote an existing project")
+        require(run_in(root, "new", "Bad").returncode == 1, "kuro new accepted an invalid package name")
+        r = run_in(demo / "src", "run")
+        require(r.returncode == 0 and r.stdout == "Hello, world!\n", f"project run failed: {r.stdout!r} {r.stderr}")
+        t = run_in(demo, "test")
+        require(t.returncode == 0 and "1 passed, 0 failed" in t.stdout, f"project test failed: {t.stdout} {t.stderr}")
+        require(run_in(demo, "check").returncode == 0, "project check failed")
+        (demo / "src" / "main.kuro").write_text(
+            "/// Adds.\nfn add(a: Int, b: Int) -> Int { return a + b }\n"
+            "/// A pair.\nstruct Pair {\n    /// First.\n    a: Int,\n    b: Int,\n}\n"
+            "impl Pair {\n    /// Sum.\n    fn sum(self) -> Int { return self.a + self.b }\n}\n"
+            "const LIMIT = 3\nfn _private() {}\nprint(add(1, 2))\n",
+            encoding="utf-8",
+        )
+        d = run_in(demo, "doc")
+        page = demo / "target" / "doc" / "main.md"
+        require(d.returncode == 0 and page.is_file(), f"kuro doc failed: {d.stdout} {d.stderr}")
+        md = page.read_text(encoding="utf-8")
+        for needle in ("fn add(a: Int, b: Int) -> Int", "Adds.", "struct Pair", "- `a: Int` — First.",
+                       "#### Pair.sum", "Sum.", "const LIMIT: Int = 3"):
+            require(needle in md, f"kuro doc output lacks {needle!r}:\n{md}")
+        require("_private" not in md, "kuro doc documented a private declaration")
+        if not os.environ.get("KURO_SKIP_NATIVE") and (os.environ.get("KURO_CXX") or any(shutil.which(c) for c in ("c++", "g++", "clang++"))):
+            b = run_in(demo, "build")
+            exe = demo / "target" / ("demo.exe" if os.name == "nt" else "demo")
+            require(b.returncode == 0 and exe.is_file(), f"project build failed: {b.stdout} {b.stderr}")
+        (demo / "kuro.toml").write_text('[package]\nname = "demo"\n[dependencies]\nfoo = "1.0"\n', encoding="utf-8")
+        bad = run_in(demo, "run")
+        require(bad.returncode == 1 and "line 4" in bad.stderr and "not supported" in bad.stderr,
+                f"manifest error not reported: {bad.stderr}")
+        require(run_in(root, "run").returncode == 1, "run without a file or project should fail")
 
     version = run("version")
     require(version.returncode == 0 and "KuroScript" in version.stdout, "version command failed")

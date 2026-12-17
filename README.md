@@ -63,7 +63,8 @@ stack trace and exit with status 1.
 - **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
   verified bytecode format, and a native backend that emits C++17 and calls the system C++
   compiler (the approach Nim uses).
-- **Tools:** `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`, and `kuro lsp`, a language server
+- **Tools:** `kuro new` (project scaffolding with `kuro.toml`), `kuro doc` (Markdown API docs
+  from `///` comments), `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`, and `kuro lsp`, a language server
   whose completion, hover and rename come from the type checker (see [docs/editors.md](docs/editors.md)).
 - **Testing:** front-end unit tests, CLI integration tests, a conformance suite that runs every
   program on both backends and compares output, stderr and exit code, an ASan/UBSan CI job,
@@ -86,6 +87,11 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Use
+
+```sh
+build/kuro new hello && cd hello           # kuro.toml, src/main.kuro with a test
+kuro run && kuro test && kuro build        # with build/ on PATH; in a project the file is optional
+```
 
 ```sh
 build/kuro run examples/tour.kuro          # compile to bytecode and run on the VM
