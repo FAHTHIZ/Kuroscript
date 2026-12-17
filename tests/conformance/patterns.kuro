@@ -1,0 +1,54 @@
+// Pattern matching: nested variants, guards, literals, optionals, bindings.
+// Recursive enums store children in arrays (values have finite size).
+enum Expr { Num(Int), Add([Expr]), Neg([Expr]) }
+enum Token { Word(String), Number(Int), End }
+
+fn eval(e: Expr) -> Int {
+    return match e {
+        Num(n) => n,
+        Add(xs) => eval(xs[0]) + eval(xs[1]),
+        Neg(xs) => 0 - eval(xs[0]),
+    }
+}
+
+fn describe(t: Token) -> String {
+    return match t {
+        Word("hello") => "greeting",
+        Word(w) if w.len() > 5 => "long word {w}",
+        Word(w) => "word {w}",
+        Number(0) => "zero",
+        Number(n) if n < 0 => "negative",
+        Number(n) => "number {n}",
+        End => "end",
+    }
+}
+
+fn classify(x: Int?) -> String {
+    return match x {
+        null => "nothing",
+        v if v == 0 => "zero",
+        v => "value {v}",
+    }
+}
+
+print(eval(Expr.Add([Expr.Num(2), Expr.Neg([Expr.Num(5)])])))
+for t in [Token.Word("hello"), Token.Word("extraordinary"), Token.Word("cat"), Token.Number(0), Token.Number(-4), Token.Number(9), Token.End] {
+    print(describe(t))
+}
+print(classify(null))
+print(classify(0))
+print(classify(12))
+let flag = true
+let s = match flag { true => "yes", false => "no" }
+print(s)
+var hits = 0
+for i in 0..10 {
+    match i % 3 {
+        0 => { hits += 1 },
+        _ => {},
+    }
+}
+print(hits)
+print(Expr.Add([Expr.Num(1), Expr.Num(2)]))
+print(Token.Word("q") == Token.Word("q"))
+print(Token.Word("q") == Token.Number(1))

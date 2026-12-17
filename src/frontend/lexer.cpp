@@ -287,7 +287,15 @@ private:
                 while (!at_end() && peek() != '\n') {
                     if (peek() == '{') ++depth;
                     if (peek() == '}' && --depth == 0) break;
-                    if (peek() == '"') { error("string literals are not allowed inside interpolation"); }
+                    if (peek() == '"') {
+                        // a nested string literal: copy it whole so its braces do not count
+                        expr.text.push_back(advance());
+                        while (!at_end() && peek() != '\n' && peek() != '"') {
+                            if (peek() == '\\') expr.text.push_back(advance());
+                            if (!at_end() && peek() != '\n') expr.text.push_back(advance());
+                        }
+                        if (at_end() || peek() != '"') { error("unterminated string inside interpolation"); return; }
+                    }
                     expr.text.push_back(advance());
                 }
                 if (at_end() || peek() != '}') { error("unterminated interpolation; expected '}'"); return; }
@@ -357,7 +365,8 @@ private:
         errno = 0;
         if (is_float) {
             const double v = std::strtod(text.c_str(), nullptr);
-            if (errno == ERANGE || !std::isfinite(v)) { error("float literal is out of range", t.span.len); return; }
+            // underflow to a subnormal or zero is fine; only overflow is an error
+            if (!std::isfinite(v)) { error("float literal is out of range", t.span.len); return; }
             t.type = Tok::Float; t.float_value = v;
         } else {
             const unsigned long long v = std::strtoull(text.c_str(), nullptr, 10);

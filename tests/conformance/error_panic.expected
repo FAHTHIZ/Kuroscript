@@ -1,0 +1,6 @@
+ok
+--- stderr
+panic: n too big: 2
+  at check (error_panic.kuro:1)
+  at <script> (error_panic.kuro:4)
+--- exit 1

@@ -1,0 +1,35 @@
+Hello, World
+HELLO, WORLD
+hello, world
+true
+true
+false
+2
+null
+bonono
+["a", "b", "", "c"]
+["h", "é", "l", "l", "o", " ", "w", "ö", "r", "l", "d"]
+ababab
+本語
+1 + 2.5 = true [1, 2] q {ok}
+["quoted", "strings"]
+tab	here
+1
+421.5
+2.5
+-1
+0.30000000000000004
+100.0
+-0.0
+1e-07
+3
+7.0
+3
+2.5
+7
+2.0
+1024.0
+9223372036854775807
+true
+--- stderr
+--- exit 0

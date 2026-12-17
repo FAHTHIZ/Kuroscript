@@ -1,0 +1,5 @@
+struct Box { items: [Int] }
+fn get(b: Box, i: Int) -> Int { return b.items[i] }
+let b = Box { items: [1, 2] }
+print(get(b, 1))
+print(get(b, 2))

@@ -1,0 +1,8 @@
+1000000
+1000000000000
+1000000000000000000
+--- stderr
+runtime error: integer overflow in multiplication
+  at grow (error_overflow.kuro:1)
+  at <script> (error_overflow.kuro:3)
+--- exit 1

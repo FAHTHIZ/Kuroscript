@@ -1,0 +1,39 @@
+// Functions as values, closures capture copies, static and instance methods.
+struct Counter { count: Int }
+impl Counter {
+    fn new() -> Counter { return Counter { count: 0 } }
+    fn bump(var self, by: Int) -> Int { self.count += by; return self.count }
+    fn get(self) -> Int { return self.count }
+}
+fn apply(f: fn(Int) -> Int, x: Int) -> Int { return f(x) }
+fn twice(x: Int) -> Int { return x * 2 }
+fn make_adder(n: Int) -> fn(Int) -> Int { return fn(x: Int) => x + n }
+const LIMIT: Int = 3
+
+var c = Counter.new()
+print(c.bump(5))
+print(c.bump(LIMIT))
+print(c.get())
+print(apply(twice, 21))
+let add10 = make_adder(10)
+print(apply(add10, 1))
+var base = 1
+let capture = fn(x: Int) => x + base
+base = 100
+print(capture(1))
+let compose = fn(f: fn(Int) -> Int, g: fn(Int) -> Int) => fn(x: Int) => g(f(x))
+print(compose(twice, add10)(4))
+print([1, 2, 3].map(make_adder(LIMIT)))
+var counters = [Counter.new(), Counter.new()]
+counters[1].bump(7)
+print(counters[1].get())
+let fns = [twice, add10]
+for f in fns { print(f(1)) }
+fn early(xs: [Int]) -> Int {
+    for x in xs { if x > 2 { return x } }
+    return -1
+}
+print(early([1, 2, 3, 4]))
+print(early([]))
+fn main() { print("main runs last") }
+print("script body")
