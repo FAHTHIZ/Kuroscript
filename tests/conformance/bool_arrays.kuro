@@ -1,0 +1,25 @@
+// [Bool] elements must be addressable and mutable in place (regression: C++ vector<bool>).
+var flags = [false, true, false]
+flags[0] = true
+flags[2] = !flags[2]
+print(flags)
+var grid = [[false, false], [true, false]]
+grid[0][1] = true
+print(grid)
+flags.push(false)
+print(flags.pop())
+print(flags.contains(true))
+print(flags.index_of(true))
+let evens = [1, 2, 3, 4].map(fn(x) => x % 2 == 0)
+print(evens)
+print(evens.filter(fn(b) => b).len())
+print(flags.reversed())
+print(flags.slice(1, 3))
+print(flags.first() ?? false)
+var count = 0
+for f in flags { if f { count += 1 } }
+print(count)
+let by_parity: [Bool: [Int]] = [true: [2, 4], false: [1, 3]]
+print(by_parity.keys())
+print(by_parity.values())
+print(flags == [true, true, true])
