@@ -13,22 +13,23 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | Static type checker with local inference, optionals (`T?`, `if let`, `??`), immutable `let` / mutable `var`, `var self` mutating methods, closures with immutable captures, constant evaluation with overflow detection, infinite-size type detection, missing-return analysis | `src/sema/*` | front-end unit tests |
 | Exhaustiveness and unreachable-arm checking for `match` (Maranget usefulness algorithm) | `src/sema/checker.cpp` | front-end unit tests |
 | Lints: unused variables, unreachable code, unused expression results | `src/sema/checker.cpp` | front-end unit tests |
-| Bytecode v2: instruction set, little-endian serializer with hostile-input limits, structural verifier (operand ranges, jump targets, stack-height analysis, call arity), disassembler | `src/backend/bytecode.*` | `tests/test_cli.py` (round trip, corrupted file) |
+| Bytecode v3 (reads v2): instruction set including typed Int comparisons and fused local ops, little-endian serializer with hostile-input limits, structural verifier (operand ranges, jump targets, stack-height analysis, call arity), disassembler | `src/backend/bytecode.*` | `tests/test_cli.py` (round trip, corrupted file) |
 | Code generator from the typed AST (place paths for nested mutation, move-out/write-back for `var self` methods, closures with captured copies, `match` lowering) | `src/backend/codegen.*` | integration tests |
 | VM: reference-counted values with copy-on-write, checked Int arithmetic, bounds checks, stack traces, recursion limit, re-entrant closure calls for `map`/`filter`, `test` block runner | `src/runtime/*` | integration tests |
 | Native backend: typed AST lowered to C++17 (typed temporaries preserve left-to-right evaluation; copy-on-write arrays/maps; shadow call stack for identical stack traces), compiled by the system C++ compiler; runtime headers embedded in `kuro` | `src/backend/cpp_emit.*`, `src/runtime/kuro_rt.hpp`, `src/driver/native.*` | `tests/run_conformance.py` |
 | Backend conformance suite: golden stdout/stderr/exit code checked on the VM and on native executables | `tests/conformance/` | CTest `backend_conformance` |
 | AddressSanitizer + UBSan CI job | `.github/workflows/ci.yml` | CI |
-| `kuro` driver: `run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `disasm`, `version`, `help`; relative `import "file.kuro"` | `src/driver/*` | integration tests |
+| `kuro` driver: `run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`, `version`, `help`; relative `import "file.kuro"` | `src/driver/*` | integration tests |
+| Formatter `kuro fmt` (`--check`, `--stdout`): token-based, keeps comments and line breaks, normalises indentation/spacing/blank lines/redundant `;`; refuses to write if re-lexing the output gives different tokens | `src/tools/format.*` | `tests/test_cli.py`; CI runs `kuro fmt --check` on the repo's `.kuro` files |
 
 ## In progress
 
-- Tooling: formatter, language server, documentation generator, project scaffolding.
+- Tooling: language server, documentation generator, project scaffolding.
 
 ## Planned (not implemented yet)
 
 Generics, traits, async/await, structured concurrency, FFI, reflection, package manager and registry,
-LSP server, formatter, debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
+LSP server, debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 
 ## Known limitations
 
@@ -39,4 +40,5 @@ LSP server, formatter, debugger, WASM backend, self-hosting. See `docs/roadmap.m
 
 - Deeply nested values are destroyed and printed recursively; extremely deep structures can exhaust the native stack.
 - The typed AST is the only IR; there is no separate optimizing mid-level IR yet.
-- `.kbc` v1 files from the prototype are not readable by this toolchain (the format changed to v2).
+- `.kbc` v1 files from the prototype are not readable by this toolchain (the format changed to v2; v3 only added instructions, so v2 files still load).
+- The formatter keeps the author's line breaks; it does not re-wrap long lines.

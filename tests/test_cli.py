@@ -87,6 +87,32 @@ def main() -> int:
         syntax = run("check", str(source))
         require(syntax.returncode != 0 and "parser error" in syntax.stderr, "syntax error was not diagnosed")
 
+    # Formatter: normalises layout, keeps comments, is idempotent, and --check reports.
+    with tempfile.TemporaryDirectory() as fmt_dir:
+        messy = pathlib.Path(fmt_dir) / "messy.kuro"
+        messy.write_text(
+            "// keep me\n\n\nfn  add( a:Int,b:Int )->Int{\nreturn a+b   // trailing\n}\n"
+            "var xs=[1,2,3];\nfor x in xs{print(add(x,-1))}\n",
+            encoding="utf-8",
+        )
+        expected = (
+            "// keep me\n\nfn add(a: Int, b: Int) -> Int {\n    return a + b // trailing\n}\n"
+            "var xs = [1, 2, 3]\nfor x in xs { print(add(x, -1)) }\n"
+        )
+        before = run("run", str(messy))
+        check = run("fmt", "--check", fmt_dir)
+        require(check.returncode == 1 and "messy.kuro" in check.stdout, f"fmt --check did not flag the file: {check.stdout!r}")
+        formatted = run("fmt", str(messy))
+        require(formatted.returncode == 0, f"fmt failed: {formatted.stderr}")
+        require(messy.read_text(encoding="utf-8") == expected, f"unexpected fmt output: {messy.read_text(encoding='utf-8')!r}")
+        require(run("fmt", "--check", fmt_dir).returncode == 0, "fmt is not idempotent")
+        after = run("run", str(messy))
+        require(before.stdout == after.stdout == "0\n1\n2\n", "formatting changed program behaviour")
+        broken = pathlib.Path(fmt_dir) / "broken.kuro"
+        broken.write_text('print("unterminated)\n', encoding="utf-8")
+        bad = run("fmt", str(broken))
+        require(bad.returncode == 1 and broken.read_text(encoding="utf-8") == 'print("unterminated)\n', "fmt touched a file with lex errors")
+
     version = run("version")
     require(version.returncode == 0 and "KuroScript" in version.stdout, "version command failed")
     print("All KuroScript integration tests passed.")

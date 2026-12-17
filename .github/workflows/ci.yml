@@ -27,6 +27,9 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check formatting of KuroScript sources
+        if: runner.os == 'Linux'
+        run: build/kuro fmt --check examples tests benchmarks
 
   sanitizers:
     name: AddressSanitizer + UBSan (ubuntu)
