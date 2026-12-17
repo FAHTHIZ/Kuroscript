@@ -1,0 +1,9 @@
+/build/
+/cmake-build-*/
+*.kbc
+*.o
+*.obj
+*.exe
+.DS_Store
+.vscode/
+.idea/
