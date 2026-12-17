@@ -56,7 +56,7 @@ Statements currently end in semicolons. Blocks use braces. Conditions must be `B
 
 The proposed production language is statically typed with local type inference, explicit error handling, null safety, strong diagnostics, and a safe-by-default memory model. The ownership/allocator model is not frozen until it has been formally designed and tested. The long-term toolchain includes native and WebAssembly targets, standard library, reproducible package/build manager, LSP, formatter, linter, test runner, docs generator, debugger, profiler, FFI, and game-development libraries.
 
-See [language design](docs/language-design.md), [architecture](docs/architecture.md), and [roadmap](docs/roadmap.md).
+See [language design](docs/language-design.md), [architecture](docs/architecture.md), [research notes](docs/research-notes.md), and [roadmap](docs/roadmap.md).
 
 ## Design references
 
