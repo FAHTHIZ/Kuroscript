@@ -1,32 +1,61 @@
 cmake_minimum_required(VERSION 3.16)
-project(KuroScript VERSION 0.1.0 LANGUAGES CXX)
+project(KuroScript VERSION 0.2.0 LANGUAGES CXX)
 
 option(KURO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(KURO_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+function(kuro_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
+        if(KURO_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        if(KURO_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
+        if(KURO_SANITIZE)
+            target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+        endif()
+    endif()
+endfunction()
+
+# Compiler library: front end and semantic analysis (shared by the driver, LSP and tests).
+add_library(kuro_core STATIC
+    src/support/diag.cpp
+    src/frontend/lexer.cpp
+    src/frontend/parser.cpp
+    src/sema/types.cpp
+    src/sema/checker.cpp
+)
+target_include_directories(kuro_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+kuro_warnings(kuro_core)
+
+# Prototype interpreter (v0.1). Kept as the `kuro` executable until the new driver replaces it.
 add_executable(kuro src/kuro.cpp)
-target_compile_features(kuro PRIVATE cxx_std_17)
-set_target_properties(kuro PROPERTIES CXX_EXTENSIONS OFF)
-
-if(MSVC)
-    target_compile_options(kuro PRIVATE /W4 /permissive-)
-    if(KURO_WARNINGS_AS_ERRORS)
-        target_compile_options(kuro PRIVATE /WX)
-    endif()
-else()
-    target_compile_options(kuro PRIVATE -Wall -Wextra -Wpedantic)
-    if(KURO_WARNINGS_AS_ERRORS)
-        target_compile_options(kuro PRIVATE -Werror)
-    endif()
-endif()
+kuro_warnings(kuro)
 
 include(GNUInstallDirs)
 install(TARGETS kuro RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 include(CTest)
-find_package(Python3 COMPONENTS Interpreter QUIET)
-if(BUILD_TESTING AND Python3_Interpreter_FOUND)
-    add_test(
-        NAME kuroscript_integration
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py $<TARGET_FILE:kuro>
-    )
+if(BUILD_TESTING)
+    add_executable(kuro_frontend_tests tests/unit/frontend_tests.cpp)
+    target_link_libraries(kuro_frontend_tests PRIVATE kuro_core)
+    kuro_warnings(kuro_frontend_tests)
+    add_test(NAME frontend_unit COMMAND kuro_frontend_tests)
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(
+            NAME kuroscript_integration
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py $<TARGET_FILE:kuro>
+        )
+    endif()
 endif()

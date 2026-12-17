@@ -1,0 +1,109 @@
+// Front-end unit tests: each case is a source snippet plus the diagnostics it must
+// (or must not) produce. Run by ctest as `kuro_frontend_tests`.
+#include "frontend/parser.hpp"
+#include "sema/checker.hpp"
+
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace kuro;
+
+namespace {
+
+struct Case {
+    const char* name;
+    const char* source;
+    std::vector<const char*> expect; // substrings that must appear in the rendered diagnostics
+    bool ok;                         // true: no errors expected
+};
+
+std::string run(const std::string& src, bool& had_errors) {
+    SourceManager sm;
+    const int id = sm.add("test.kuro", src);
+    DiagnosticBag diags;
+    Program p;
+    p.modules.push_back(parse_module(sm.get(id).text, id, diags));
+    if (!diags.has_errors()) check_program(p, diags);
+    had_errors = diags.has_errors();
+    std::ostringstream out;
+    render_all(out, sm, diags);
+    return out.str();
+}
+
+const std::vector<Case> cases = {
+    {"well-typed program", R"(
+struct Point { x: Float, y: Float }
+impl Point {
+    fn len(self) -> Float { return sqrt(self.x * self.x + self.y * self.y) }
+    fn move_by(var self, dx: Float) { self.x += dx }
+}
+enum Shape { Circle(Float), Rect(Float, Float), Empty }
+fn area(s: Shape) -> Float {
+    return match s {
+        Circle(r) => 3.14 * r * r,
+        Rect(w, h) => w * h,
+        Empty => 0.0,
+    }
+}
+var p = Point { x: 3.0, y: 4.0 }
+p.move_by(1.0)
+print("len = {p.len()} area = {area(Shape.Rect(2.0, 3.0))}")
+let doubled = [1, 2, 3].map(fn(x) => x * 2)
+print(doubled)
+var counts: [String: Int] = [:]
+counts["a"] = (counts["a"] ?? 0) + 1
+if let n = parse_int("42") { print(n + 1) }
+)", {}, true},
+    {"non-exhaustive match", R"(
+enum Shape { Circle(Float), Rect(Float, Float), Empty }
+fn f(s: Shape) -> Int { return match s { Circle(_) => 1 } }
+)", {"match is not exhaustive; missing: Rect(_, _), Empty"}, false},
+    {"no implicit Int/Float mixing", "let x = 1 + 2.0\nprint(x)\n",
+     {"operator '+' cannot be applied to Int and Float", "explicit conversion"}, false},
+    {"let is immutable", "let q = 5\nq = 6\n", {"cannot assign to 'q' because it was declared with 'let'"}, false},
+    {"unknown name suggestion", "let count = 1\nprint(coutn)\n", {"unknown name 'coutn'", "did you mean 'count'?"}, false},
+    {"no implicit truthiness", "let n = 3\nif n { print(n) }\n", {"condition must be Bool, found Int"}, false},
+    {"optional must be unwrapped", "let n = parse_int(\"4\")\nprint(n + 1)\n", {"cannot be applied to Int? and Int"}, false},
+    {"null needs optional type", "var s: String = null\n", {"expected String, found null"}, false},
+    {"missing return", "fn f(x: Int) -> Int {\n    if x > 0 { return 1 }\n}\n", {"must return a value of type Int on every path"}, false},
+    {"captured variables are immutable", "var total = 0\nlet add = fn(x: Int) { total += x }\nadd(1)\n",
+     {"cannot modify captured variable 'total'"}, false},
+    {"mutating method needs var receiver", R"(
+struct C { n: Int }
+impl C { fn inc(var self) { self.n += 1 } }
+let c = C { n: 0 }
+c.inc()
+)", {"cannot assign to 'c' because it was declared with 'let'"}, false},
+    {"infinite-size struct rejected", "struct Node { next: Node? }\n", {"infinite"}, false},
+    {"unused variable warning", "fn f() {\n    let unused = 3\n}\n", {"unused variable 'unused'"}, true},
+    {"unreachable match arm", R"(
+fn f(b: Bool) -> Int { return match b { _ => 0, true => 1 } }
+)", {"unreachable"}, true},
+    {"constant evaluation", "const SIZE = 4 * 1024\nconst BAD = 9223372036854775807 + 1\n", {"overflow"}, false},
+    {"struct literal fields", "struct P { x: Int, y: Int }\nlet p = P { x: 1 }\nprint(p)\n", {"missing field(s) in 'P' literal: y"}, false},
+    {"parser recovers", "let a = (1 +\nlet b = 2\nprint(b)\n", {"parser error: expected an expression"}, false},
+    {"closure inference", "let f = fn(a: Int, b: Int) => a * b\nprint(f(2, 3))\nlet g = [1, 2].filter(fn(x) => x > 1)\nprint(g)\n", {}, true},
+};
+
+} // namespace
+
+int main() {
+    int failures = 0;
+    for (const auto& c : cases) {
+        bool had_errors = false;
+        const std::string out = run(c.source, had_errors);
+        bool pass = had_errors != c.ok;
+        for (const char* e : c.expect)
+            if (out.find(e) == std::string::npos) pass = false;
+        if (!pass) {
+            ++failures;
+            std::cout << "FAIL: " << c.name << "\n--- diagnostics ---\n" << out << "-------------------\n";
+        } else {
+            std::cout << "ok:   " << c.name << "\n";
+        }
+    }
+    std::cout << (cases.size() - static_cast<std::size_t>(failures)) << "/" << cases.size() << " front-end tests passed\n";
+    return failures == 0 ? 0 : 1;
+}

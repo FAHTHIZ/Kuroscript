@@ -1,0 +1,840 @@
+#include "frontend/parser.hpp"
+
+#include <unordered_map>
+
+namespace kuro {
+
+namespace {
+
+struct ParseError {};
+
+class Parser {
+public:
+    Parser(std::vector<Token> all, int file, DiagnosticBag& diags) : file_(file), diags_(diags) {
+        std::string pending_doc;
+        for (auto& t : all) {
+            if (t.type == Tok::Comment) {
+                if (t.text.rfind("///", 0) == 0) {
+                    std::string line = t.text.substr(3);
+                    if (!line.empty() && line[0] == ' ') line.erase(0, 1);
+                    if (!pending_doc.empty()) pending_doc += "\n";
+                    pending_doc += line;
+                } else {
+                    pending_doc.clear();
+                }
+                continue;
+            }
+            docs_.push_back(pending_doc);
+            if (t.type != Tok::Semicolon) pending_doc.clear();
+            toks_.push_back(std::move(t));
+        }
+    }
+
+    std::unique_ptr<Module> module() {
+        auto m = std::make_unique<Module>();
+        m->file = file_;
+        while (!check(Tok::Eof)) {
+            if (match(Tok::Semicolon)) continue;
+            try {
+                top_level(*m);
+            } catch (const ParseError&) {
+                synchronize();
+            }
+        }
+        return m;
+    }
+
+    ExprP single_expression() {
+        try {
+            auto e = expression();
+            while (match(Tok::Semicolon)) {}
+            if (!check(Tok::Eof)) error(peek(), "unexpected tokens after expression");
+            return e;
+        } catch (const ParseError&) {
+            return nullptr;
+        }
+    }
+
+private:
+    std::vector<Token> toks_;
+    std::vector<std::string> docs_;
+    std::size_t pos_ = 0;
+    int file_;
+    DiagnosticBag& diags_;
+    bool no_struct_literal_ = false;
+
+    const Token& peek(std::size_t ahead = 0) const {
+        const std::size_t i = pos_ + ahead;
+        return i < toks_.size() ? toks_[i] : toks_.back();
+    }
+    const Token& previous() const { return toks_[pos_ - 1]; }
+    bool check(Tok t) const { return peek().type == t; }
+    bool match(Tok t) { if (check(t)) { ++pos_; return true; } return false; }
+    const Token& advance() { if (!check(Tok::Eof)) ++pos_; return previous(); }
+    [[noreturn]] void error(const Token& at, const std::string& message, const std::string& help = {}) {
+        Span s = at.span;
+        if (at.type == Tok::Semicolon && at.implicit) s.len = 1;
+        std::string msg = message;
+        if (at.type == Tok::Semicolon && at.implicit) msg += " (found end of line)";
+        else if (at.type == Tok::Eof) msg += " (found end of file)";
+        else msg += " (found " + describe(at) + ")";
+        diags_.error("parser", s, msg, help);
+        throw ParseError{};
+    }
+    static std::string describe(const Token& t) {
+        if (t.type == Tok::Ident) return "'" + t.text + "'";
+        if (t.type == Tok::Int || t.type == Tok::Float) return "'" + t.text + "'";
+        return tok_name(t.type);
+    }
+    const Token& expect(Tok t, const std::string& message, const std::string& help = {}) {
+        if (check(t)) return advance();
+        error(peek(), message, help);
+    }
+    void skip_implicit_semicolons() { while (check(Tok::Semicolon) && peek().implicit) ++pos_; }
+    void skip_semicolons() { while (check(Tok::Semicolon)) ++pos_; }
+    void end_statement() {
+        if (match(Tok::Semicolon)) return;
+        if (check(Tok::RBrace) || check(Tok::Eof)) return;
+        error(peek(), "expected ';' or a line break after statement");
+    }
+    void synchronize() {
+        int depth = 0;
+        while (!check(Tok::Eof)) {
+            const Tok t = peek().type;
+            if (t == Tok::LBrace) ++depth;
+            if (t == Tok::RBrace) { if (depth == 0) return; --depth; ++pos_; if (depth == 0) return; continue; }
+            if (t == Tok::Semicolon && depth == 0) { ++pos_; return; }
+            if (depth == 0 && (t == Tok::Fn || t == Tok::Struct || t == Tok::Enum || t == Tok::Impl ||
+                               t == Tok::Let || t == Tok::Var || t == Tok::Const || t == Tok::Test) && pos_ > 0 &&
+                previous().type == Tok::Semicolon)
+                return;
+            ++pos_;
+        }
+    }
+    Span span_from(const Span& a, const Span& b) const {
+        Span s = a;
+        if (b.line == a.line && b.col + b.len > a.col) s.len = b.col + b.len - a.col;
+        return s;
+    }
+
+    // ---------------------------------------------------------------- declarations
+    void top_level(Module& m) {
+        const std::string doc = docs_[pos_];
+        if (match(Tok::Pub)) {
+            diags_.warning("parser", previous().span, "'pub' is reserved; all declarations are currently visible to importers");
+        }
+        switch (peek().type) {
+            case Tok::Import: {
+                const Token& kw = advance();
+                const Token& path = expect(Tok::String, "expected a string path after 'import'");
+                ImportDecl d; d.path = path.text; d.span = span_from(kw.span, path.span);
+                m.imports.push_back(d);
+                end_statement();
+                return;
+            }
+            case Tok::Fn:
+                if (peek(1).type == Tok::Ident) { advance(); m.functions.push_back(function(doc, false)); return; }
+                break;
+            case Tok::Struct: advance(); m.structs.push_back(struct_decl(doc)); return;
+            case Tok::Enum: advance(); m.enums.push_back(enum_decl(doc)); return;
+            case Tok::Impl: advance(); m.impls.push_back(impl_decl()); return;
+            case Tok::Const: {
+                advance();
+                auto c = std::make_unique<ConstDecl>();
+                const Token& name = expect(Tok::Ident, "expected a constant name after 'const'");
+                c->name = name.text; c->name_span = name.span; c->doc = doc;
+                if (match(Tok::Colon)) c->type = type();
+                expect(Tok::Eq, "expected '=' in constant declaration");
+                c->value = expression();
+                end_statement();
+                m.consts.push_back(std::move(c));
+                return;
+            }
+            case Tok::Test: {
+                const Token& kw = advance();
+                auto t = std::make_unique<TestDecl>();
+                const Token& name = expect(Tok::String, "expected a test name string after 'test'");
+                t->name = name.text; t->span = span_from(kw.span, name.span);
+                t->body = block();
+                skip_semicolons();
+                m.tests.push_back(std::move(t));
+                return;
+            }
+            default: break;
+        }
+        m.statements.push_back(statement());
+    }
+
+    std::unique_ptr<FnDecl> function(const std::string& doc, bool allow_self) {
+        auto f = std::make_unique<FnDecl>();
+        f->span = previous().span;
+        const Token& name = expect(Tok::Ident, "expected a function name after 'fn'");
+        f->name = name.text; f->name_span = name.span; f->doc = doc;
+        parameters(*f, allow_self);
+        if (match(Tok::Arrow)) f->ret = type();
+        f->body = block();
+        skip_semicolons();
+        return f;
+    }
+
+    void parameters(FnDecl& f, bool allow_self, bool is_lambda = false) {
+        expect(Tok::LParen, "expected '(' after function name");
+        if (!check(Tok::RParen)) {
+            do {
+                if (check(Tok::RParen)) break; // trailing comma
+                if (check(Tok::Self) || (check(Tok::Var) && peek(1).type == Tok::Self)) {
+                    const bool mut = match(Tok::Var);
+                    const Token& s = advance();
+                    if (!allow_self || !f.params.empty() || f.has_self)
+                        diags_.error("parser", s.span, "'self' is only allowed as the first parameter of a method in an 'impl' block");
+                    f.has_self = true; f.self_mutable = mut;
+                    continue;
+                }
+                Param p;
+                const Token& name = expect(Tok::Ident, "expected a parameter name");
+                p.name = name.text; p.span = name.span;
+                if (is_lambda && !check(Tok::Colon)) { f.params.push_back(std::move(p)); continue; }
+                expect(Tok::Colon, "expected ':' and a type after parameter '" + name.text + "'",
+                       "parameters need explicit types, for example: fn add(a: Int, b: Int) -> Int");
+                p.type = type();
+                f.params.push_back(std::move(p));
+            } while (match(Tok::Comma));
+        }
+        expect(Tok::RParen, "expected ')' after parameters");
+    }
+
+    std::unique_ptr<StructDecl> struct_decl(const std::string& doc) {
+        auto s = std::make_unique<StructDecl>();
+        const Token& name = expect(Tok::Ident, "expected a struct name after 'struct'");
+        s->name = name.text; s->name_span = name.span; s->doc = doc;
+        expect(Tok::LBrace, "expected '{' after struct name");
+        skip_semicolons();
+        while (!check(Tok::RBrace) && !check(Tok::Eof)) {
+            FieldDecl f;
+            f.doc = docs_[pos_];
+            const Token& fname = expect(Tok::Ident, "expected a field name");
+            f.name = fname.text; f.span = fname.span;
+            expect(Tok::Colon, "expected ':' after field name");
+            f.type = type();
+            s->fields.push_back(std::move(f));
+            if (!match(Tok::Comma) && !match(Tok::Semicolon)) break;
+            skip_semicolons();
+        }
+        skip_semicolons();
+        expect(Tok::RBrace, "expected '}' after struct fields");
+        skip_semicolons();
+        return s;
+    }
+
+    std::unique_ptr<EnumDecl> enum_decl(const std::string& doc) {
+        auto e = std::make_unique<EnumDecl>();
+        const Token& name = expect(Tok::Ident, "expected an enum name after 'enum'");
+        e->name = name.text; e->name_span = name.span; e->doc = doc;
+        expect(Tok::LBrace, "expected '{' after enum name");
+        skip_semicolons();
+        while (!check(Tok::RBrace) && !check(Tok::Eof)) {
+            VariantDecl v;
+            v.doc = docs_[pos_];
+            const Token& vname = expect(Tok::Ident, "expected a variant name");
+            v.name = vname.text; v.span = vname.span;
+            if (match(Tok::LParen)) {
+                if (!check(Tok::RParen)) {
+                    do { v.payload.push_back(type()); } while (match(Tok::Comma));
+                }
+                expect(Tok::RParen, "expected ')' after variant payload types");
+            }
+            e->variants.push_back(std::move(v));
+            if (!match(Tok::Comma) && !match(Tok::Semicolon)) break;
+            skip_semicolons();
+        }
+        skip_semicolons();
+        expect(Tok::RBrace, "expected '}' after enum variants");
+        skip_semicolons();
+        return e;
+    }
+
+    std::unique_ptr<ImplDecl> impl_decl() {
+        auto d = std::make_unique<ImplDecl>();
+        const Token& name = expect(Tok::Ident, "expected a type name after 'impl'");
+        d->type_name = name.text; d->name_span = name.span;
+        expect(Tok::LBrace, "expected '{' after impl type name");
+        skip_semicolons();
+        while (!check(Tok::RBrace) && !check(Tok::Eof)) {
+            const std::string doc = docs_[pos_];
+            expect(Tok::Fn, "expected 'fn' inside an impl block");
+            d->methods.push_back(function(doc, true));
+            skip_semicolons();
+        }
+        expect(Tok::RBrace, "expected '}' after impl block");
+        skip_semicolons();
+        return d;
+    }
+
+    // ---------------------------------------------------------------- types
+    TypeExprP type() {
+        auto t = std::make_unique<TypeExpr>();
+        const Token& start = peek();
+        t->span = start.span;
+        if (match(Tok::LBracket)) {
+            auto first = type();
+            if (match(Tok::Colon)) {
+                t->kind = TypeExpr::Kind::Map;
+                t->args.push_back(std::move(first));
+                t->args.push_back(type());
+            } else {
+                t->kind = TypeExpr::Kind::Array;
+                t->args.push_back(std::move(first));
+            }
+            const Token& close = expect(Tok::RBracket, "expected ']' to close the type");
+            t->span = span_from(start.span, close.span);
+        } else if (match(Tok::Fn)) {
+            t->kind = TypeExpr::Kind::Fn;
+            expect(Tok::LParen, "expected '(' in function type");
+            if (!check(Tok::RParen)) {
+                do { t->args.push_back(type()); } while (match(Tok::Comma));
+            }
+            expect(Tok::RParen, "expected ')' in function type");
+            if (match(Tok::Arrow)) t->args.push_back(type());
+            else {
+                auto v = std::make_unique<TypeExpr>(); v->name = "Void"; v->span = previous().span;
+                t->args.push_back(std::move(v));
+            }
+        } else {
+            const Token& name = expect(Tok::Ident, "expected a type");
+            t->name = name.text;
+            t->span = name.span;
+        }
+        while (check(Tok::Question)) {
+            const Token& q = advance();
+            auto opt = std::make_unique<TypeExpr>();
+            opt->kind = TypeExpr::Kind::Optional;
+            opt->span = span_from(t->span, q.span);
+            opt->args.push_back(std::move(t));
+            t = std::move(opt);
+        }
+        return t;
+    }
+
+    // ---------------------------------------------------------------- statements
+    Block block() {
+        Block b;
+        b.open = expect(Tok::LBrace, "expected '{' to start a block").span;
+        skip_semicolons();
+        while (!check(Tok::RBrace) && !check(Tok::Eof)) {
+            try {
+                b.stmts.push_back(statement());
+            } catch (const ParseError&) {
+                synchronize();
+            }
+            skip_semicolons();
+        }
+        b.close = expect(Tok::RBrace, "expected '}' to close the block").span;
+        return b;
+    }
+
+    Block condition_block() {
+        if (!check(Tok::LBrace))
+            error(peek(), "expected '{' after condition",
+                  "conditions are followed by a braced block: if ready { ... }");
+        return block();
+    }
+
+    ExprP condition() {
+        const bool saved = no_struct_literal_;
+        no_struct_literal_ = true;
+        auto e = expression();
+        no_struct_literal_ = saved;
+        return e;
+    }
+
+    StmtP statement() {
+        auto s = std::make_unique<Stmt>();
+        const Token& start = peek();
+        s->span = start.span;
+        switch (start.type) {
+            case Tok::Let: case Tok::Var: {
+                advance();
+                s->kind = Stmt::Kind::Let;
+                s->mutable_binding = start.type == Tok::Var;
+                const Token& name = expect(Tok::Ident, std::string("expected a variable name after ") + tok_name(start.type));
+                s->name = name.text; s->name_span = name.span;
+                if (match(Tok::Colon)) s->declared_type = type();
+                expect(Tok::Eq, "expected '=' after variable name", "variables must be initialized: let count = 0");
+                s->expr = expression();
+                end_statement();
+                return s;
+            }
+            case Tok::If: return if_statement();
+            case Tok::While: {
+                advance();
+                s->kind = Stmt::Kind::While;
+                s->expr = condition();
+                s->body = condition_block();
+                match(Tok::Semicolon);
+                return s;
+            }
+            case Tok::For: {
+                advance();
+                s->kind = Stmt::Kind::For;
+                const Token& name = expect(Tok::Ident, "expected a loop variable after 'for'");
+                s->name = name.text; s->name_span = name.span;
+                expect(Tok::In, "expected 'in' after the loop variable");
+                const bool saved = no_struct_literal_;
+                no_struct_literal_ = true;
+                s->expr = expression();
+                if (match(Tok::DotDot) || match(Tok::DotDotEq)) {
+                    s->range_inclusive = previous().type == Tok::DotDotEq;
+                    s->range_end = expression();
+                }
+                no_struct_literal_ = saved;
+                s->body = condition_block();
+                match(Tok::Semicolon);
+                return s;
+            }
+            case Tok::Return: {
+                advance();
+                s->kind = Stmt::Kind::Return;
+                if (!check(Tok::Semicolon) && !check(Tok::RBrace) && !check(Tok::Eof)) s->expr = expression();
+                end_statement();
+                return s;
+            }
+            case Tok::Break: advance(); s->kind = Stmt::Kind::Break; end_statement(); return s;
+            case Tok::Continue: advance(); s->kind = Stmt::Kind::Continue; end_statement(); return s;
+            case Tok::LBrace: {
+                s->kind = Stmt::Kind::Block;
+                s->body = block();
+                match(Tok::Semicolon);
+                return s;
+            }
+            case Tok::Fn:
+                if (peek(1).type == Tok::Ident) {
+                    error(peek(), "nested named functions are not supported",
+                          "declare it at the top level, or use a closure: let f = fn(x: Int) -> Int { return x }");
+                }
+                break;
+            default: break;
+        }
+        auto e = expression();
+        static const std::unordered_map<Tok, std::string> assign_ops = {
+            {Tok::Eq, "="}, {Tok::PlusEq, "+="}, {Tok::MinusEq, "-="}, {Tok::StarEq, "*="},
+            {Tok::SlashEq, "/="}, {Tok::PercentEq, "%="}};
+        const auto it = assign_ops.find(peek().type);
+        if (it != assign_ops.end()) {
+            advance();
+            s->kind = Stmt::Kind::Assign;
+            s->assign_op = it->second;
+            s->target = std::move(e);
+            s->expr = expression();
+            end_statement();
+            return s;
+        }
+        s->kind = Stmt::Kind::Expr;
+        s->expr = std::move(e);
+        if (s->expr->kind == Expr::Kind::Match) { match(Tok::Semicolon); return s; }
+        end_statement();
+        return s;
+    }
+
+    StmtP if_statement() {
+        auto s = std::make_unique<Stmt>();
+        const Token& kw = advance();
+        s->span = kw.span;
+        if (match(Tok::Let)) {
+            s->kind = Stmt::Kind::IfLet;
+            const Token& name = expect(Tok::Ident, "expected a name after 'if let'");
+            s->name = name.text; s->name_span = name.span;
+            expect(Tok::Eq, "expected '=' after 'if let " + name.text + "'");
+            s->expr = condition();
+        } else {
+            s->kind = Stmt::Kind::If;
+            s->expr = condition();
+        }
+        s->body = condition_block();
+        // Allow `else` on the line after the closing brace.
+        if (check(Tok::Semicolon) && peek().implicit && peek(1).type == Tok::Else) ++pos_;
+        if (match(Tok::Else)) {
+            if (check(Tok::If)) {
+                s->else_if = if_statement();
+                return s;
+            }
+            s->else_block = std::make_unique<Block>(block());
+        }
+        match(Tok::Semicolon);
+        return s;
+    }
+
+    // ---------------------------------------------------------------- expressions
+    ExprP make(Expr::Kind kind, const Span& span) {
+        auto e = std::make_unique<Expr>();
+        e->kind = kind; e->span = span;
+        return e;
+    }
+
+    ExprP expression() { return logical_or(); }
+
+    ExprP logical_or() {
+        auto e = logical_and();
+        while (check(Tok::Or)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Logical, op.span);
+            r->op = "or"; r->left = std::move(e); r->right = logical_and();
+            e = std::move(r);
+        }
+        return e;
+    }
+    ExprP logical_and() {
+        auto e = equality();
+        while (check(Tok::And)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Logical, op.span);
+            r->op = "and"; r->left = std::move(e); r->right = equality();
+            e = std::move(r);
+        }
+        return e;
+    }
+    ExprP equality() {
+        auto e = comparison();
+        while (check(Tok::EqEq) || check(Tok::BangEq)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Binary, op.span);
+            r->op = op.text; r->left = std::move(e); r->right = comparison();
+            e = std::move(r);
+        }
+        return e;
+    }
+    ExprP comparison() {
+        auto e = coalesce();
+        while (check(Tok::Lt) || check(Tok::LtEq) || check(Tok::Gt) || check(Tok::GtEq)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Binary, op.span);
+            r->op = op.text; r->left = std::move(e); r->right = coalesce();
+            e = std::move(r);
+        }
+        return e;
+    }
+    ExprP coalesce() {
+        auto e = additive();
+        if (check(Tok::QuestionQuestion)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Coalesce, op.span);
+            r->op = "??"; r->left = std::move(e); r->right = coalesce();
+            return r;
+        }
+        return e;
+    }
+    ExprP additive() {
+        auto e = multiplicative();
+        while (check(Tok::Plus) || check(Tok::Minus)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Binary, op.span);
+            r->op = op.text; r->left = std::move(e); r->right = multiplicative();
+            e = std::move(r);
+        }
+        return e;
+    }
+    ExprP multiplicative() {
+        auto e = unary();
+        while (check(Tok::Star) || check(Tok::Slash) || check(Tok::Percent)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Binary, op.span);
+            r->op = op.text; r->left = std::move(e); r->right = unary();
+            e = std::move(r);
+        }
+        return e;
+    }
+    ExprP unary() {
+        if (check(Tok::Bang) || check(Tok::Minus)) {
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Unary, op.span);
+            r->op = op.text; r->right = unary();
+            return r;
+        }
+        return postfix();
+    }
+
+    std::vector<ExprP> call_args() {
+        std::vector<ExprP> args;
+        const bool saved = no_struct_literal_;
+        no_struct_literal_ = false;
+        if (!check(Tok::RParen)) {
+            do {
+                if (check(Tok::RParen)) break;
+                args.push_back(expression());
+            } while (match(Tok::Comma));
+        }
+        no_struct_literal_ = saved;
+        expect(Tok::RParen, "expected ')' after arguments");
+        return args;
+    }
+
+    ExprP postfix() {
+        auto e = primary();
+        while (true) {
+            if (check(Tok::LParen)) {
+                const Token& open = advance();
+                auto call = make(Expr::Kind::Call, e->span);
+                (void)open;
+                call->args = call_args();
+                call->left = std::move(e);
+                e = std::move(call);
+            } else if (check(Tok::Dot)) {
+                advance();
+                const Token& name = expect(Tok::Ident, "expected a field or method name after '.'");
+                if (check(Tok::LParen)) {
+                    advance();
+                    auto m = make(Expr::Kind::MethodCall, name.span);
+                    m->text = name.text;
+                    m->left = std::move(e);
+                    m->args = call_args();
+                    e = std::move(m);
+                } else {
+                    auto f = make(Expr::Kind::Field, name.span);
+                    f->text = name.text;
+                    f->left = std::move(e);
+                    e = std::move(f);
+                }
+            } else if (check(Tok::LBracket)) {
+                const Token& open = advance();
+                auto idx = make(Expr::Kind::Index, open.span);
+                const bool saved = no_struct_literal_;
+                no_struct_literal_ = false;
+                idx->left = std::move(e);
+                idx->right = expression();
+                no_struct_literal_ = saved;
+                expect(Tok::RBracket, "expected ']' after index");
+                e = std::move(idx);
+            } else {
+                return e;
+            }
+        }
+    }
+
+    bool looks_like_struct_literal() const {
+        if (no_struct_literal_ || peek().type != Tok::LBrace) return false;
+        std::size_t i = 1;
+        while (peek(i).type == Tok::Semicolon && peek(i).implicit) ++i;
+        if (peek(i).type == Tok::RBrace) return true;
+        return peek(i).type == Tok::Ident && peek(i + 1).type == Tok::Colon;
+    }
+
+    ExprP primary() {
+        const Token& t = peek();
+        switch (t.type) {
+            case Tok::Int: { advance(); auto e = make(Expr::Kind::Int, t.span); e->int_value = t.int_value; return e; }
+            case Tok::Float: { advance(); auto e = make(Expr::Kind::Float, t.span); e->float_value = t.float_value; return e; }
+            case Tok::String: { advance(); auto e = make(Expr::Kind::String, t.span); e->text = t.text; return e; }
+            case Tok::InterpString: { advance(); return interpolation(t); }
+            case Tok::True: case Tok::False: {
+                advance(); auto e = make(Expr::Kind::Bool, t.span); e->bool_value = t.type == Tok::True; return e;
+            }
+            case Tok::Null: { advance(); return make(Expr::Kind::Null, t.span); }
+            case Tok::Self: { advance(); auto e = make(Expr::Kind::Ident, t.span); e->text = "self"; return e; }
+            case Tok::Ident: {
+                advance();
+                if (looks_like_struct_literal()) return struct_literal(t);
+                auto e = make(Expr::Kind::Ident, t.span); e->text = t.text; return e;
+            }
+            case Tok::LParen: {
+                advance();
+                const bool saved = no_struct_literal_;
+                no_struct_literal_ = false;
+                auto e = expression();
+                no_struct_literal_ = saved;
+                expect(Tok::RParen, "expected ')' after expression");
+                return e;
+            }
+            case Tok::LBracket: return collection_literal();
+            case Tok::Fn: return lambda();
+            case Tok::Match: return match_expression();
+            default: break;
+        }
+        error(t, "expected an expression");
+    }
+
+    ExprP interpolation(const Token& t) {
+        auto e = make(Expr::Kind::Interp, t.span);
+        for (const auto& part : t.parts) {
+            if (!part.is_expr) {
+                if (part.text.empty()) continue;
+                auto s = make(Expr::Kind::String, t.span); s->text = part.text;
+                e->args.push_back(std::move(s));
+            } else {
+                auto inner = parse_expression_source(part.text, file_, part.line, part.col, diags_);
+                if (!inner) throw ParseError{};
+                e->args.push_back(std::move(inner));
+            }
+        }
+        return e;
+    }
+
+    ExprP struct_literal(const Token& name) {
+        auto e = make(Expr::Kind::StructLit, name.span);
+        e->text = name.text;
+        expect(Tok::LBrace, "expected '{'");
+        skip_implicit_semicolons();
+        const bool saved = no_struct_literal_;
+        no_struct_literal_ = false;
+        while (!check(Tok::RBrace) && !check(Tok::Eof)) {
+            const Token& field = expect(Tok::Ident, "expected a field name in struct literal");
+            expect(Tok::Colon, "expected ':' after field name");
+            e->field_names.push_back(field.text);
+            e->field_spans.push_back(field.span);
+            e->args.push_back(expression());
+            skip_implicit_semicolons();
+            if (!match(Tok::Comma)) break;
+            skip_implicit_semicolons();
+        }
+        no_struct_literal_ = saved;
+        skip_implicit_semicolons();
+        expect(Tok::RBrace, "expected '}' to close the struct literal");
+        return e;
+    }
+
+    ExprP collection_literal() {
+        const Token& open = advance();
+        // [:] is the empty map literal.
+        if (check(Tok::Colon) && peek(1).type == Tok::RBracket) {
+            advance(); advance();
+            return make(Expr::Kind::Map, open.span);
+        }
+        const bool saved = no_struct_literal_;
+        no_struct_literal_ = false;
+        auto e = make(Expr::Kind::Array, open.span);
+        if (!check(Tok::RBracket)) {
+            auto first = expression();
+            if (match(Tok::Colon)) {
+                e->kind = Expr::Kind::Map;
+                e->args.push_back(std::move(first));
+                e->args.push_back(expression());
+                while (match(Tok::Comma)) {
+                    if (check(Tok::RBracket)) break;
+                    e->args.push_back(expression());
+                    expect(Tok::Colon, "expected ':' between map key and value");
+                    e->args.push_back(expression());
+                }
+            } else {
+                e->args.push_back(std::move(first));
+                while (match(Tok::Comma)) {
+                    if (check(Tok::RBracket)) break;
+                    e->args.push_back(expression());
+                }
+            }
+        }
+        no_struct_literal_ = saved;
+        expect(Tok::RBracket, "expected ']' to close the literal");
+        return e;
+    }
+
+    ExprP lambda() {
+        const Token& kw = advance();
+        auto e = make(Expr::Kind::Lambda, kw.span);
+        auto f = std::make_unique<FnDecl>();
+        f->name = "<closure>"; f->span = kw.span; f->name_span = kw.span;
+        parameters(*f, false, true);
+        if (match(Tok::Arrow)) f->ret = type();
+        const bool saved = no_struct_literal_;
+        no_struct_literal_ = false;
+        if (check(Tok::FatArrow)) {
+            const Token& arrow = advance();
+            auto ret = std::make_unique<Stmt>();
+            ret->kind = Stmt::Kind::Return; ret->span = arrow.span;
+            ret->expr = expression();
+            f->body.open = arrow.span; f->body.close = previous().span;
+            f->body.stmts.push_back(std::move(ret));
+        } else {
+            f->body = block();
+        }
+        no_struct_literal_ = saved;
+        e->lambda = std::move(f);
+        return e;
+    }
+
+    PatternP pattern() {
+        auto p = std::make_unique<Pattern>();
+        const Token& t = peek();
+        p->span = t.span;
+        if (t.type == Tok::Ident && t.text == "_") { advance(); p->kind = Pattern::Kind::Wildcard; return p; }
+        if (t.type == Tok::Int || (t.type == Tok::Minus && peek(1).type == Tok::Int)) {
+            const bool neg = match(Tok::Minus);
+            const Token& v = advance();
+            p->kind = Pattern::Kind::Int; p->int_value = neg ? -v.int_value : v.int_value;
+            return p;
+        }
+        if (t.type == Tok::String) { advance(); p->kind = Pattern::Kind::String; p->string_value = t.text; return p; }
+        if (t.type == Tok::True || t.type == Tok::False) {
+            advance(); p->kind = Pattern::Kind::Bool; p->bool_value = t.type == Tok::True; return p;
+        }
+        if (t.type == Tok::Null) { advance(); p->kind = Pattern::Kind::Null; return p; }
+        if (t.type == Tok::Ident) {
+            advance();
+            std::string name = t.text;
+            if (match(Tok::Dot)) {
+                const Token& v = expect(Tok::Ident, "expected a variant name after '.'");
+                p->enum_name = name; name = v.text; p->span = v.span;
+                p->kind = Pattern::Kind::Variant;
+            }
+            p->name = name;
+            if (match(Tok::LParen)) {
+                p->kind = Pattern::Kind::Variant;
+                if (!check(Tok::RParen)) {
+                    do { p->subpatterns.push_back(pattern()); } while (match(Tok::Comma));
+                }
+                expect(Tok::RParen, "expected ')' after variant patterns");
+            } else if (p->kind != Pattern::Kind::Variant) {
+                // A bare name is a binding unless the checker resolves it to a unit variant.
+                p->kind = Pattern::Kind::Binding;
+            }
+            return p;
+        }
+        error(t, "expected a pattern");
+    }
+
+    ExprP match_expression() {
+        const Token& kw = advance();
+        auto e = make(Expr::Kind::Match, kw.span);
+        e->left = condition();
+        expect(Tok::LBrace, "expected '{' after match subject");
+        skip_semicolons();
+        const bool saved = no_struct_literal_;
+        no_struct_literal_ = false;
+        while (!check(Tok::RBrace) && !check(Tok::Eof)) {
+            MatchArm arm;
+            arm.span = peek().span;
+            arm.pattern = pattern();
+            if (match(Tok::If)) arm.guard = expression();
+            expect(Tok::FatArrow, "expected '=>' after match pattern");
+            if (check(Tok::LBrace) && !looks_like_struct_literal_after_brace()) {
+                arm.block = std::make_unique<Block>(block());
+            } else {
+                arm.expr = expression();
+            }
+            e->arms.push_back(std::move(arm));
+            skip_implicit_semicolons();
+            if (!match(Tok::Comma) && !match(Tok::Semicolon) && !check(Tok::RBrace))
+                error(peek(), "expected ',' or a line break between match arms");
+            skip_semicolons();
+        }
+        no_struct_literal_ = saved;
+        expect(Tok::RBrace, "expected '}' to close the match");
+        return e;
+    }
+    bool looks_like_struct_literal_after_brace() const { return false; }
+};
+
+} // namespace
+
+std::unique_ptr<Module> parse_module(const std::string& source, int file, DiagnosticBag& diags) {
+    LexOptions opt; opt.keep_comments = true;
+    auto tokens = lex(source, file, diags, opt);
+    Parser parser(std::move(tokens), file, diags);
+    return parser.module();
+}
+
+ExprP parse_expression_source(const std::string& source, int file, int line, int col, DiagnosticBag& diags) {
+    LexOptions opt; opt.line_offset = line; opt.col_offset = col;
+    auto tokens = lex(source, file, diags, opt);
+    Parser parser(std::move(tokens), file, diags);
+    return parser.single_expression();
+}
+
+} // namespace kuro
