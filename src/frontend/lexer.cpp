@@ -35,7 +35,7 @@ const char* tok_name(Tok t) {
         case Tok::Match: return "'match'"; case Tok::True: return "'true'"; case Tok::False: return "'false'";
         case Tok::Null: return "'null'"; case Tok::And: return "'and'"; case Tok::Or: return "'or'";
         case Tok::Self: return "'self'"; case Tok::Import: return "'import'"; case Tok::Test: return "'test'";
-        case Tok::Pub: return "'pub'"; case Tok::Comment: return "comment"; case Tok::Eof: return "end of file";
+        case Tok::Trait: return "'trait'"; case Tok::Where: return "'where'"; case Tok::Pub: return "'pub'"; case Tok::Comment: return "comment"; case Tok::Eof: return "end of file";
     }
     return "token";
 }
@@ -387,7 +387,7 @@ private:
             {"struct", Tok::Struct}, {"enum", Tok::Enum}, {"impl", Tok::Impl}, {"match", Tok::Match},
             {"true", Tok::True}, {"false", Tok::False}, {"null", Tok::Null}, {"and", Tok::And},
             {"or", Tok::Or}, {"self", Tok::Self}, {"import", Tok::Import}, {"test", Tok::Test},
-            {"pub", Tok::Pub},
+            {"pub", Tok::Pub}, {"trait", Tok::Trait}, {"where", Tok::Where},
         };
         const auto text = src_.substr(start_, pos_ - start_);
         const auto it = keywords.find(text);

@@ -31,14 +31,14 @@ public:
         types(h);
         // prototypes
         for (std::size_t i = 0; i < P.fns.size(); ++i) {
-            if (P.fns[i].is_lambda) continue;
+            if (P.fns[i].is_lambda || P.fns[i].is_template) continue;
             h << signature(static_cast<int>(i)) << ";\n";
         }
         h << "void script_main();\n\n";
 
         std::ostringstream body;
         for (std::size_t i = 0; i < P.fns.size(); ++i) {
-            if (P.fns[i].is_lambda) continue;
+            if (P.fns[i].is_lambda || P.fns[i].is_template) continue;
             function(static_cast<int>(i), body);
         }
         script(body);
@@ -96,7 +96,7 @@ private:
                 return s + ")>";
             }
             case TK::Null: return "std::nullopt_t";
-            case TK::Error: break;
+            case TK::Param: case TK::Error: break;
         }
         unsupported("unrepresentable type " + type_name(t));
     }
@@ -134,8 +134,10 @@ private:
 
     void types(std::ostringstream& h) {
         const std::size_t ns = P.structs.size(), ne = P.enums.size();
-        for (std::size_t i = 0; i < ns; ++i) h << "struct " << struct_name(static_cast<int>(i)) << ";\n";
-        for (std::size_t i = 0; i < ne; ++i) h << "struct " << enum_name(static_cast<int>(i)) << ";\n";
+        // Generic templates (and instances that still mention type parameters) are not emitted.
+        auto skip = [&](std::size_t k) { return k < ns ? P.structs[k].is_template : P.enums[k - ns].is_template; };
+        for (std::size_t i = 0; i < ns; ++i) if (!skip(i)) h << "struct " << struct_name(static_cast<int>(i)) << ";\n";
+        for (std::size_t i = 0; i < ne; ++i) if (!skip(ns + i)) h << "struct " << enum_name(static_cast<int>(i)) << ";\n";
         h << "\n";
         // topological order over by-value containment
         std::vector<int> state(ns + ne, 0);
@@ -152,7 +154,7 @@ private:
             state[k] = 2;
             order.push_back(k);
         };
-        for (std::size_t k = 0; k < ns + ne; ++k) visit(k);
+        for (std::size_t k = 0; k < ns + ne; ++k) if (!skip(k)) visit(k);
 
         for (std::size_t k : order) {
             if (k < ns) {
@@ -173,12 +175,14 @@ private:
         h << "\n";
         // equality and formatting (declared first so they can be mutually recursive)
         for (std::size_t i = 0; i < ns; ++i) {
+            if (skip(i)) continue;
             const std::string n = struct_name(static_cast<int>(i));
             if (comparable(P.structs[i].type)) h << "bool operator==(const " << n << "& a, const " << n << "& b);\n"
                                                  << "inline bool operator!=(const " << n << "& a, const " << n << "& b) { return !(a == b); }\n";
             h << "std::string to_str(const " << n << "& v, bool nested = false);\n";
         }
         for (std::size_t i = 0; i < ne; ++i) {
+            if (skip(ns + i)) continue;
             const std::string n = enum_name(static_cast<int>(i));
             if (comparable(P.enums[i].type)) h << "bool operator==(const " << n << "& a, const " << n << "& b);\n"
                                                << "inline bool operator!=(const " << n << "& a, const " << n << "& b) { return !(a == b); }\n";
@@ -186,6 +190,7 @@ private:
         }
         h << "using kr::to_str;\n\n";
         for (std::size_t i = 0; i < ns; ++i) {
+            if (skip(i)) continue;
             const StructInfo& s = P.structs[i];
             const std::string n = struct_name(static_cast<int>(i));
             if (comparable(s.type)) {
@@ -193,12 +198,13 @@ private:
                 for (auto& f : s.field_names) h << " && a.f_" << sanitize(f) << " == b.f_" << sanitize(f);
                 h << "; }\n";
             }
-            h << "std::string to_str(const " << n << "& v, bool) { std::string o = " << lit_raw(s.name + " {" + (s.field_names.empty() ? "" : " ")) << ";";
+            h << "std::string to_str(const " << n << "& v, bool) { std::string o = " << lit_raw((s.base.empty() ? s.name : s.base) + " {" + (s.field_names.empty() ? "" : " ")) << ";";
             for (std::size_t f = 0; f < s.field_names.size(); ++f)
                 h << " o += " << lit_raw((f ? ", " : "") + s.field_names[f] + ": ") << "; o += to_str(v.f_" << sanitize(s.field_names[f]) << ", true);";
             h << " o += " << lit_raw(s.field_names.empty() ? "}" : " }") << "; return o; }\n";
         }
         for (std::size_t i = 0; i < ne; ++i) {
+            if (skip(ns + i)) continue;
             const EnumInfo& e = P.enums[i];
             const std::string n = enum_name(static_cast<int>(i));
             if (comparable(e.type)) {
@@ -213,7 +219,7 @@ private:
             h << "std::string to_str(const " << n << "& v, bool) {\n    switch (v.tag) {\n";
             for (std::size_t v = 0; v < e.variants.size(); ++v) {
                 const auto& var = e.variants[v];
-                h << "        case " << v << ": { std::string o = " << lit_raw(e.name + "." + var.name + (var.payload.empty() ? "" : "(")) << ";";
+                h << "        case " << v << ": { std::string o = " << lit_raw((e.base.empty() ? e.name : e.base) + "." + var.name + (var.payload.empty() ? "" : "(")) << ";";
                 for (std::size_t k = 0; k < var.payload.size(); ++k) {
                     if (k) h << " o += \", \";";
                     h << " o += to_str(v.p" << v << "_" << k << ", true);";

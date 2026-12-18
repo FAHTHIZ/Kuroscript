@@ -3,6 +3,7 @@
 #include "frontend/lexer.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <vector>
 
@@ -108,6 +109,53 @@ std::vector<std::pair<Tok, std::string>> signature(const std::vector<Token>& tok
     return out;
 }
 
+// Marks the `<` and `>` tokens that delimit generic parameter or argument lists, so they are
+// written tight (`Box<Int>`, `fn f<T>(x: T)`) instead of spaced like comparisons. Code
+// tokens only; `toks` contains no implicit semicolons.
+std::vector<bool> generic_brackets(const std::vector<Token>& toks) {
+    std::vector<bool> gen(toks.size(), false);
+    auto prev_code = [&](std::size_t i) -> std::ptrdiff_t {
+        for (std::size_t k = i; k-- > 0;) if (toks[k].type != Tok::Comment) return static_cast<std::ptrdiff_t>(k);
+        return -1;
+    };
+    for (std::size_t i = 0; i < toks.size(); ++i) {
+        if (toks[i].type != Tok::Lt || gen[i]) continue;
+        const std::ptrdiff_t n = prev_code(i);
+        if (n < 0 || toks[static_cast<std::size_t>(n)].type != Tok::Ident) continue;
+        const std::ptrdiff_t kw = prev_code(static_cast<std::size_t>(n));
+        const bool decl = kw >= 0 && (toks[static_cast<std::size_t>(kw)].type == Tok::Fn || toks[static_cast<std::size_t>(kw)].type == Tok::Struct ||
+                                      toks[static_cast<std::size_t>(kw)].type == Tok::Enum);
+        const std::string& name = toks[static_cast<std::size_t>(n)].text;
+        if (!decl && (name.empty() || !std::isupper(static_cast<unsigned char>(name[0])))) continue;
+        // find the matching '>' through tokens that can appear in a type
+        int depth = 0;
+        std::size_t close = 0;
+        std::vector<std::size_t> inner;
+        for (std::size_t k = i; k < toks.size(); ++k) {
+            const Tok t = toks[k].type;
+            if (t == Tok::Comment) continue;
+            if (t == Tok::Lt) { ++depth; inner.push_back(k); continue; }
+            if (t == Tok::Gt) { inner.push_back(k); if (--depth == 0) { close = k; break; } continue; }
+            if (t == Tok::Ident || t == Tok::Comma || t == Tok::Colon || t == Tok::Plus || t == Tok::LBracket || t == Tok::RBracket ||
+                t == Tok::Question || t == Tok::Fn || t == Tok::LParen || t == Tok::RParen || t == Tok::Arrow)
+                continue;
+            break;
+        }
+        if (close == 0) continue;
+        bool ok = decl || close + 1 >= toks.size() || toks[close + 1].span.line > toks[close].span.line;
+        if (!ok) {
+            switch (toks[close + 1].type) {
+                case Tok::Comma: case Tok::RParen: case Tok::LBrace: case Tok::Question: case Tok::RBracket: case Tok::Eq:
+                case Tok::Semicolon: case Tok::Gt: case Tok::Arrow: case Tok::Where: case Tok::For: case Tok::Comment:
+                    ok = true; break;
+                default: break;
+            }
+        }
+        if (ok) for (std::size_t k : inner) gen[k] = true;
+    }
+    return gen;
+}
+
 } // namespace
 
 FormatResult format_source(const std::string& source) {
@@ -132,6 +180,7 @@ FormatResult format_source(const std::string& source) {
         ends.push_back(t.type == Tok::Semicolon);
     }
 
+    const std::vector<bool> generic = generic_brackets(toks);
     std::string out;
     struct Open { Tok type; int line; };
     std::vector<Open> stack;
@@ -179,7 +228,11 @@ FormatResult format_source(const std::string& source) {
             out.append(static_cast<std::size_t>(levels) * 4, ' ');
             line_open = false;
         }
-        if (line_open && prev && space_between(*prev, t, prev_unary)) out += ' ';
+        bool space = line_open && prev && space_between(*prev, t, prev_unary);
+        if (generic[i] || (i > 0 && prev == &toks[i - 1] && generic[i - 1] &&
+                           (toks[i - 1].type == Tok::Lt || t.type == Tok::LParen)))
+            space = false;
+        if (line_open && space) out += ' ';
         out += raw.text(t);
         line_open = true;
 

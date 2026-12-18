@@ -135,14 +135,16 @@ public:
         collect_types();
         resolve_type_members();
         check_infinite_types();
+        collect_trait_methods();
         collect_functions();
         check_consts();
         for (std::size_t i = 0; i < P.fns.size(); ++i) {
-            if (P.fns[i].is_lambda) continue;
+            if (P.fns[i].is_lambda || P.fns[i].instance_of >= 0) continue;
             check_function(static_cast<int>(i));
         }
         check_tests();
         check_main();
+        check_instances();
         return !D.has_errors();
     }
 
@@ -159,17 +161,99 @@ private:
     Ctx* ctx = nullptr;
     std::vector<int> const_state; // 0 = unchecked, 1 = in progress, 2 = done
 
+    // ---- generics (see docs/generics.md)
+    // Generic declarations are checked once against their bounds with type parameters as opaque
+    // TK::Param types. Every use with concrete type arguments creates an instance: a struct/enum
+    // entry with substituted field types, or a copy of the function declaration that is checked
+    // again (quietly) with the parameters bound to concrete types. Only instances are lowered.
+    using Subst = std::map<int, TypeP>; // type parameter id -> type
+    using Names = std::map<std::string, std::pair<TypeP, int>>; // type name -> (type, tooling def)
+    enum : unsigned { B_Eq = 1, B_Ord = 2, B_Num = 4, B_Key = 8, B_Show = 16 };
+    struct TParam { std::string name; unsigned builtin = 0; std::vector<int> traits; int def = -1; };
+    std::vector<TParam> tparams_;
+    std::vector<Names> env_;
+    struct GenericType { std::vector<TypeP> params; std::map<std::string, int> instances; };
+    std::map<std::pair<bool, int>, GenericType> gtypes_; // (is_enum, template index)
+    struct GenericFn {
+        std::vector<TypeP> owner_params; // bound positionally to the receiver type's arguments
+        std::vector<TypeP> own_params;
+        FnDecl* pristine = nullptr;      // unchecked copy used for instantiation
+        std::map<std::string, int> instances;
+        bool checked = false, body_ok = true;
+    };
+    std::map<int, GenericFn> gfns_;
+    std::map<int, Names> fn_env_;
+    std::set<int> quiet_fns_;            // synthesized declarations: no tooling records or lints
+    std::map<int, int> inst_depth_;
+    std::vector<int> worklist_;
+    std::vector<std::pair<bool, int>> pending_fill_;
+    struct PendingBound { TypeP param; TypeP arg; Span span; std::string owner; };
+    std::vector<PendingBound> pending_bounds_;
+    bool types_ready_ = false;
+    int quiet_ = 0, abstract_ = 0, depth_ = 0;
+    bool depth_reported_ = false;
+    std::string inst_name_;
+    struct TraitMethod {
+        std::string name; bool has_self = false, self_mut = false;
+        std::vector<TypeP> params; TypeP ret = nullptr; FnDecl* decl = nullptr; int def = -1; int provided = -1;
+    };
+    struct TraitData { std::string name; TraitDecl* decl = nullptr; TypeP self_param = nullptr; std::vector<TraitMethod> methods; int def = -1; };
+    std::vector<TraitData> traits_;
+    std::unordered_map<std::string, int> trait_index;
+    struct TraitImpl { int trait = -1; TypeP target = nullptr; int origin = -1; bool origin_enum = false; std::vector<TypeP> params; };
+    std::vector<TraitImpl> impls_;
+
+    int struct_def_of(int sid) const {
+        const int o = P.structs[static_cast<std::size_t>(sid)].origin;
+        return struct_def[static_cast<std::size_t>(o >= 0 ? o : sid)];
+    }
+    int enum_def_of(int eid) const {
+        const int o = P.enums[static_cast<std::size_t>(eid)].origin;
+        return enum_def[static_cast<std::size_t>(o >= 0 ? o : eid)];
+    }
+    int field_def_of(int sid, std::size_t i) const {
+        const int o0 = P.structs[static_cast<std::size_t>(sid)].origin;
+        const auto o = static_cast<std::size_t>(o0 >= 0 ? o0 : sid);
+        return o < field_def.size() && i < field_def[o].size() ? field_def[o][i] : -1;
+    }
+    int variant_def_of(int eid, std::size_t v) const {
+        const int o0 = P.enums[static_cast<std::size_t>(eid)].origin;
+        const auto o = static_cast<std::size_t>(o0 >= 0 ? o0 : eid);
+        return o < variant_def.size() && v < variant_def[o].size() ? variant_def[o][v] : -1;
+    }
+    int origin_of(TypeP t) const {
+        if (!t) return -1;
+        if (t->kind == TK::Struct) return P.structs[static_cast<std::size_t>(t->decl)].origin;
+        if (t->kind == TK::Enum) return P.enums[static_cast<std::size_t>(t->decl)].origin;
+        return -1;
+    }
+    const std::vector<TypeP>& type_args_of(TypeP t) const {
+        return t->kind == TK::Struct ? P.structs[static_cast<std::size_t>(t->decl)].type_args
+                                     : P.enums[static_cast<std::size_t>(t->decl)].type_args;
+    }
+    std::map<std::string, int>& methods_of(TypeP t) {
+        const int o = origin_of(t);
+        const auto i = static_cast<std::size_t>(o >= 0 ? o : t->decl);
+        return t->kind == TK::Struct ? P.structs[i].methods : P.enums[i].methods;
+    }
+
     // ------------------------------------------------------------------ helpers
-    void err(const Span& s, const std::string& m, const std::string& help = {}) { D.error("type", s, m, help); }
-    void warn(const Span& s, const std::string& m, const std::string& help = {}) { D.warning("lint", s, m, help); }
+    void err(const Span& s, const std::string& m, const std::string& help = {}) {
+        std::string where = inst_name_;
+        if (where.size() > 60) where = where.substr(0, 57) + "...";
+        D.error("type", s, where.empty() ? m : "in instantiation '" + where + "': " + m, help);
+    }
+    void warn(const Span& s, const std::string& m, const std::string& help = {}) { if (!quiet_) D.warning("lint", s, m, help); }
 
     int add_def(const std::string& name, SymKind kind, const std::string& detail, const Span& span,
                 const std::string& doc = {}, int owner = -1) {
+        if (quiet_) return -1;
         SymbolDef d; d.name = name; d.kind = kind; d.detail = detail; d.span = span; d.doc = doc; d.owner = owner;
         P.defs.push_back(std::move(d));
         return static_cast<int>(P.defs.size()) - 1;
     }
-    void use(const Span& s, int def) { if (def >= 0) P.uses.push_back({s, def}); }
+    void use(const Span& s, int def) { if (def >= 0 && !quiet_) P.uses.push_back({s, def}); }
+    void member_site(const Span& s, TypeP t) { if (!quiet_) P.member_sites.push_back({s, t}); }
 
     bool assignable(TypeP from, TypeP to) const {
         if (is_error(from) || is_error(to)) return true;
@@ -194,30 +278,328 @@ private:
     // ------------------------------------------------------------------ declarations
     void collect_types() {
         for (auto& m : P.modules) {
+            for (auto& t : m->traits) {
+                if (trait_index.count(t->name) || builtin_trait_bits(t->name) || is_primitive_name(t->name) || t->name == "Self") {
+                    err(t->name_span, "trait '" + t->name + "' is already defined" +
+                                          std::string(builtin_trait_bits(t->name) ? " (it is a built-in trait)" : "")); continue;
+                }
+                const int idx = static_cast<int>(traits_.size());
+                t->index = idx;
+                TraitData d; d.name = t->name; d.decl = t.get();
+                d.def = add_def(t->name, SymKind::Trait, "trait " + t->name, t->name_span, t->doc);
+                TParam self; self.name = "Self"; self.traits.push_back(idx);
+                tparams_.push_back(self);
+                d.self_param = T.param(static_cast<int>(tparams_.size()) - 1, "Self");
+                traits_.push_back(std::move(d));
+                trait_index[t->name] = idx;
+                TraitInfo info; info.name = t->name; info.decl = t.get();
+                P.traits.push_back(std::move(info));
+            }
+        }
+        for (auto& m : P.modules) {
             for (auto& s : m->structs) {
-                if (struct_index.count(s->name) || enum_index.count(s->name) || is_primitive_name(s->name)) {
+                if (struct_index.count(s->name) || enum_index.count(s->name) || trait_index.count(s->name) ||
+                    is_primitive_name(s->name) || s->name == "Self") {
                     err(s->name_span, "type '" + s->name + "' is already defined"); continue;
                 }
                 const int idx = static_cast<int>(P.structs.size());
                 s->index = idx;
-                StructInfo info; info.name = s->name; info.decl = s.get();
-                info.type = T.nominal(TK::Struct, idx, s->name);
+                StructInfo info; info.name = s->name; info.base = s->name; info.decl = s.get();
+                const auto params = declare_type_params(s->type_params);
+                const std::string shown = s->name + param_list_text(params);
+                if (!params.empty()) {
+                    info.origin = idx; info.type_args = params; info.is_template = true; info.name = shown;
+                    gtypes_[{false, idx}].params = params;
+                }
+                info.type = T.nominal(TK::Struct, idx, info.name, !params.empty());
                 P.structs.push_back(std::move(info));
                 struct_index[s->name] = idx;
-                struct_def.push_back(add_def(s->name, SymKind::Struct, "struct " + s->name, s->name_span, s->doc));
+                struct_def.push_back(add_def(s->name, SymKind::Struct, "struct " + s->name + bounds_text(s->type_params), s->name_span, s->doc));
             }
             for (auto& e : m->enums) {
-                if (struct_index.count(e->name) || enum_index.count(e->name) || is_primitive_name(e->name)) {
+                if (struct_index.count(e->name) || enum_index.count(e->name) || trait_index.count(e->name) ||
+                    is_primitive_name(e->name) || e->name == "Self") {
                     err(e->name_span, "type '" + e->name + "' is already defined"); continue;
                 }
                 const int idx = static_cast<int>(P.enums.size());
                 e->index = idx;
-                EnumInfo info; info.name = e->name; info.decl = e.get();
-                info.type = T.nominal(TK::Enum, idx, e->name);
+                EnumInfo info; info.name = e->name; info.base = e->name; info.decl = e.get();
+                const auto params = declare_type_params(e->type_params);
+                if (!params.empty()) {
+                    info.origin = idx; info.type_args = params; info.is_template = true; info.name = e->name + param_list_text(params);
+                    gtypes_[{true, idx}].params = params;
+                }
+                info.type = T.nominal(TK::Enum, idx, info.name, !params.empty());
                 P.enums.push_back(std::move(info));
                 enum_index[e->name] = idx;
-                enum_def.push_back(add_def(e->name, SymKind::Enum, "enum " + e->name, e->name_span, e->doc));
+                enum_def.push_back(add_def(e->name, SymKind::Enum, "enum " + e->name + bounds_text(e->type_params), e->name_span, e->doc));
             }
+        }
+    }
+
+    // ---- type parameters and bounds
+    static unsigned builtin_trait_bits(const std::string& n) {
+        if (n == "Eq") return B_Eq;
+        if (n == "Ord") return B_Ord | B_Eq | B_Show;
+        if (n == "Num") return B_Num | B_Ord | B_Eq | B_Show;
+        if (n == "Key") return B_Key | B_Eq | B_Show;
+        if (n == "Show") return B_Show;
+        return 0;
+    }
+    static std::string bounds_text(const std::vector<GenericParam>& ps) {
+        if (ps.empty()) return {};
+        std::string s = "<";
+        for (std::size_t i = 0; i < ps.size(); ++i) {
+            s += (i ? ", " : "") + ps[i].name;
+            for (std::size_t k = 0; k < ps[i].bounds.size(); ++k) s += (k ? " + " : ": ") + ps[i].bounds[k];
+        }
+        return s + ">";
+    }
+    static std::string param_list_text(const std::vector<TypeP>& ps) {
+        if (ps.empty()) return {};
+        std::string s = "<";
+        for (std::size_t i = 0; i < ps.size(); ++i) s += (i ? ", " : "") + type_name(ps[i]);
+        return s + ">";
+    }
+    void add_bounds(int id, const GenericParam& g) {
+        for (std::size_t k = 0; k < g.bounds.size(); ++k) {
+            const std::string& b = g.bounds[k];
+            const Span sp = k < g.bound_spans.size() ? g.bound_spans[k] : g.span;
+            if (unsigned bits = builtin_trait_bits(b)) { tparams_[static_cast<std::size_t>(id)].builtin |= bits; continue; }
+            if (auto it = trait_index.find(b); it != trait_index.end()) {
+                auto& ts = tparams_[static_cast<std::size_t>(id)].traits;
+                if (std::find(ts.begin(), ts.end(), it->second) == ts.end()) ts.push_back(it->second);
+                use(sp, traits_[static_cast<std::size_t>(it->second)].def);
+                continue;
+            }
+            const bool is_type = struct_index.count(b) || enum_index.count(b) || is_primitive_name(b);
+            err(sp, "unknown trait '" + b + "'", is_type ? "'" + b + "' is a type; bounds name traits such as Eq, Ord, Num, Key, Show, or a declared trait"
+                                                         : "built-in traits are Eq, Ord, Num, Key, and Show");
+        }
+    }
+    TypeP new_param(const GenericParam& g) {
+        const int id = static_cast<int>(tparams_.size());
+        TParam tp; tp.name = g.name;
+        tparams_.push_back(tp);
+        add_bounds(id, g);
+        std::string detail = "type parameter " + g.name;
+        for (std::size_t k = 0; k < g.bounds.size(); ++k) detail += (k ? " + " : ": ") + g.bounds[k];
+        tparams_[static_cast<std::size_t>(id)].def = add_def(g.name, SymKind::TypeParam, detail, g.span);
+        return T.param(id, g.name);
+    }
+    std::vector<TypeP> declare_type_params(const std::vector<GenericParam>& gs, const Names* outer = nullptr) {
+        std::vector<TypeP> out;
+        std::set<std::string> seen;
+        for (auto& g : gs) {
+            if (!seen.insert(g.name).second || (outer && outer->count(g.name)))
+                err(g.span, "type parameter '" + g.name + "' is already declared");
+            else if (struct_index.count(g.name) || enum_index.count(g.name) || is_primitive_name(g.name) || g.name == "Self")
+                err(g.span, "type parameter '" + g.name + "' has the same name as a type");
+            out.push_back(new_param(g));
+        }
+        return out;
+    }
+    Names names_of(const std::vector<TypeP>& ps) const {
+        Names n;
+        for (TypeP p : ps) n[p->name] = {p, tparams_[static_cast<std::size_t>(p->decl)].def};
+        return n;
+    }
+
+    bool has_builtin(TypeP t, unsigned bit) const {
+        if (is_error(t)) return true;
+        if (t->kind == TK::Param) return (tparams_[static_cast<std::size_t>(t->decl)].builtin & bit) == bit;
+        switch (bit) {
+            case B_Eq: return comparable_eq(t);
+            case B_Ord: return t->kind == TK::Int || t->kind == TK::Float || t->kind == TK::String;
+            case B_Num: return is_numeric(t);
+            case B_Key: return is_key_type(t);
+            case B_Show: return printable(t);
+            default: return false;
+        }
+    }
+    bool implements(TypeP t, int trait) {
+        if (is_error(t)) return true;
+        if (t->kind == TK::Param) {
+            const auto& ts = tparams_[static_cast<std::size_t>(t->decl)].traits;
+            return std::find(ts.begin(), ts.end(), trait) != ts.end();
+        }
+        for (std::size_t k = 0; k < impls_.size(); ++k) {
+            const TraitImpl im = impls_[k];
+            if (im.trait != trait) continue;
+            if (im.origin < 0) { if (im.target == t) return true; continue; }
+            if ((t->kind != TK::Struct && t->kind != TK::Enum) || (t->kind == TK::Enum) != im.origin_enum || origin_of(t) != im.origin) continue;
+            const std::vector<TypeP> args = type_args_of(t);
+            bool ok = true;
+            for (std::size_t i = 0; i < im.params.size() && i < args.size() && ok; ++i) ok = satisfies(im.params[i], args[i], nullptr);
+            if (ok) return true;
+        }
+        return false;
+    }
+    // Whether `t` satisfies every bound of type parameter `p`; `why` receives the first unmet bound.
+    bool satisfies(TypeP p, TypeP t, std::string* why) {
+        const TParam tp = tparams_[static_cast<std::size_t>(p->decl)];
+        static const std::pair<unsigned, const char*> names[] = {{B_Num, "Num"}, {B_Ord, "Ord"}, {B_Key, "Key"}, {B_Eq, "Eq"}, {B_Show, "Show"}};
+        for (const auto& [bit, name] : names) {
+            if ((tp.builtin & bit) && !has_builtin(t, bit)) { if (why) *why = name; return false; }
+        }
+        for (int tr : tp.traits) {
+            if (!implements(t, tr)) { if (why) *why = traits_[static_cast<std::size_t>(tr)].name; return false; }
+        }
+        return true;
+    }
+    void check_bound(TypeP p, TypeP arg, const Span& sp, const std::string& owner) {
+        std::string why;
+        if (!types_ready_) { pending_bounds_.push_back({p, arg, sp, owner}); return; }
+        if (!satisfies(p, arg, &why))
+            err(sp, type_name(arg) + " does not implement '" + why + "', required by type parameter '" + p->name + "' of " + owner,
+                bound_help(why));
+    }
+    std::string bound_help(const std::string& why) const {
+        if (why == "Eq") return "Eq holds for types without function values";
+        if (why == "Ord") return "Ord holds for Int, Float, and String";
+        if (why == "Num") return "Num holds for Int and Float";
+        if (why == "Key") return "Key holds for Int, String, and Bool (the map key types)";
+        if (why == "Show") return "Show holds for every type except functions";
+        return "implement it with: impl " + why + " for ... { ... }";
+    }
+
+    // ---- instantiation and substitution
+    int type_depth(TypeP t) const {
+        if (!t) return 0;
+        switch (t->kind) {
+            case TK::Array: case TK::Optional: return 1 + type_depth(t->a);
+            case TK::Map: return 1 + std::max(type_depth(t->a), type_depth(t->b));
+            case TK::Fn: { int d = type_depth(t->a); for (TypeP p : t->params) d = std::max(d, type_depth(p)); return 1 + d; }
+            case TK::Struct: case TK::Enum: {
+                int d = 0;
+                if (origin_of(t) >= 0) for (TypeP a : type_args_of(t)) d = std::max(d, type_depth(a));
+                return 1 + d;
+            }
+            default: return 1;
+        }
+    }
+    TypeP instantiate_type(bool is_enum, int origin, const std::vector<TypeP>& args, const Span& sp) {
+        GenericType& g = gtypes_[{is_enum, origin}];
+        const TypeP tmpl = is_enum ? P.enums[static_cast<std::size_t>(origin)].type : P.structs[static_cast<std::size_t>(origin)].type;
+        if (args == g.params) return tmpl;
+        std::string key;
+        bool has_param = false;
+        int depth = 0;
+        for (TypeP a : args) {
+            if (is_error(a)) return T.error_t();
+            key += type_key(*a) + ";";
+            has_param = has_param || contains_param(a);
+            depth = std::max(depth, type_depth(a));
+        }
+        if (auto it = g.instances.find(key); it != g.instances.end())
+            return is_enum ? P.enums[static_cast<std::size_t>(it->second)].type : P.structs[static_cast<std::size_t>(it->second)].type;
+        if (depth > 32) {
+            if (!depth_reported_) err(sp, "generic type nesting is too deep (more than 32 levels)",
+                                      "a generic type probably refers to itself with a growing argument, such as Node<[T]>");
+            depth_reported_ = true;
+            return T.error_t();
+        }
+        const std::string base = is_enum ? P.enums[static_cast<std::size_t>(origin)].base : P.structs[static_cast<std::size_t>(origin)].base;
+        const std::string name = base + param_list_text(args);
+        int idx;
+        if (is_enum) {
+            idx = static_cast<int>(P.enums.size());
+            EnumInfo info; info.name = name; info.base = base; info.decl = P.enums[static_cast<std::size_t>(origin)].decl;
+            info.origin = origin; info.type_args = args; info.is_template = has_param;
+            info.type = T.nominal(TK::Enum, idx, name, has_param);
+            P.enums.push_back(std::move(info));
+        } else {
+            idx = static_cast<int>(P.structs.size());
+            StructInfo info; info.name = name; info.base = base; info.decl = P.structs[static_cast<std::size_t>(origin)].decl;
+            info.origin = origin; info.type_args = args; info.is_template = has_param;
+            info.type = T.nominal(TK::Struct, idx, name, has_param);
+            P.structs.push_back(std::move(info));
+        }
+        g.instances[key] = idx;
+        if (types_ready_) fill_instance(is_enum, idx); else pending_fill_.push_back({is_enum, idx});
+        return is_enum ? P.enums[static_cast<std::size_t>(idx)].type : P.structs[static_cast<std::size_t>(idx)].type;
+    }
+    void fill_instance(bool is_enum, int idx) {
+        const int origin = is_enum ? P.enums[static_cast<std::size_t>(idx)].origin : P.structs[static_cast<std::size_t>(idx)].origin;
+        const std::vector<TypeP> params = gtypes_[{is_enum, origin}].params;
+        const std::vector<TypeP> args = is_enum ? P.enums[static_cast<std::size_t>(idx)].type_args : P.structs[static_cast<std::size_t>(idx)].type_args;
+        Subst s;
+        for (std::size_t i = 0; i < params.size() && i < args.size(); ++i) s[params[i]->decl] = args[i];
+        const Span sp = is_enum ? P.enums[static_cast<std::size_t>(idx)].decl->name_span : P.structs[static_cast<std::size_t>(idx)].decl->name_span;
+        if (is_enum) {
+            std::vector<VariantInfo> vs = P.enums[static_cast<std::size_t>(origin)].variants;
+            for (auto& v : vs) for (auto& t : v.payload) t = subst(t, s, sp);
+            P.enums[static_cast<std::size_t>(idx)].variants = std::move(vs);
+        } else {
+            std::vector<TypeP> fs = P.structs[static_cast<std::size_t>(origin)].field_types;
+            for (auto& t : fs) t = subst(t, s, sp);
+            P.structs[static_cast<std::size_t>(idx)].field_names = P.structs[static_cast<std::size_t>(origin)].field_names;
+            P.structs[static_cast<std::size_t>(idx)].field_types = std::move(fs);
+        }
+    }
+    TypeP subst(TypeP t, const Subst& s, const Span& sp) {
+        if (!contains_param(t) || s.empty()) return t;
+        switch (t->kind) {
+            case TK::Param: { auto it = s.find(t->decl); return it == s.end() ? t : it->second; }
+            case TK::Array: { TypeP e = subst(t->a, s, sp); return is_error(e) ? e : T.array(e); }
+            case TK::Map: {
+                TypeP k = subst(t->a, s, sp), v = subst(t->b, s, sp);
+                return is_error(k) || is_error(v) ? T.error_t() : T.map(k, v);
+            }
+            case TK::Optional: return T.optional(subst(t->a, s, sp));
+            case TK::Fn: {
+                std::vector<TypeP> ps;
+                for (TypeP p : t->params) ps.push_back(subst(p, s, sp));
+                return T.fn(std::move(ps), subst(t->a, s, sp));
+            }
+            case TK::Struct: case TK::Enum: {
+                const bool en = t->kind == TK::Enum;
+                const int origin = origin_of(t);
+                std::vector<TypeP> args = type_args_of(t);
+                for (auto& a : args) a = subst(a, s, sp);
+                return instantiate_type(en, origin, args, sp);
+            }
+            default: return t;
+        }
+    }
+    // Binds free type parameters in `pat` by structural matching against `act`.
+    void unify(TypeP pat, TypeP act, Subst& s, const std::set<int>& free) {
+        if (!pat || !act || is_error(act) || !contains_param(pat)) return;
+        switch (pat->kind) {
+            case TK::Param:
+                if (free.count(pat->decl) && !s.count(pat->decl) && act->kind != TK::Null && act->kind != TK::Void) s[pat->decl] = act;
+                return;
+            case TK::Array: if (act->kind == TK::Array) unify(pat->a, act->a, s, free); return;
+            case TK::Map: if (act->kind == TK::Map) { unify(pat->a, act->a, s, free); unify(pat->b, act->b, s, free); } return;
+            case TK::Optional: unify(pat->a, act->kind == TK::Optional ? act->a : act, s, free); return;
+            case TK::Fn:
+                if (act->kind == TK::Fn && act->params.size() == pat->params.size()) {
+                    for (std::size_t i = 0; i < pat->params.size(); ++i) unify(pat->params[i], act->params[i], s, free);
+                    unify(pat->a, act->a, s, free);
+                }
+                return;
+            case TK::Struct: case TK::Enum:
+                if (act->kind == pat->kind && origin_of(pat) >= 0 && origin_of(pat) == origin_of(act)) {
+                    const std::vector<TypeP> pa = type_args_of(pat), aa = type_args_of(act);
+                    for (std::size_t i = 0; i < pa.size() && i < aa.size(); ++i) unify(pa[i], aa[i], s, free);
+                }
+                return;
+            default: return;
+        }
+    }
+    bool mentions_unbound(TypeP t, const std::set<int>& free, const Subst& s) const {
+        if (!contains_param(t)) return false;
+        switch (t->kind) {
+            case TK::Param: return free.count(t->decl) && !s.count(t->decl);
+            case TK::Array: case TK::Optional: return mentions_unbound(t->a, free, s);
+            case TK::Map: return mentions_unbound(t->a, free, s) || mentions_unbound(t->b, free, s);
+            case TK::Fn:
+                for (TypeP p : t->params) if (mentions_unbound(p, free, s)) return true;
+                return mentions_unbound(t->a, free, s);
+            case TK::Struct: case TK::Enum:
+                for (TypeP a : type_args_of(t)) if (mentions_unbound(a, free, s)) return true;
+                return false;
+            default: return false;
         }
     }
     static bool is_primitive_name(const std::string& n) {
@@ -228,18 +610,50 @@ private:
         if (!t) return T.void_t();
         switch (t->kind) {
             case TypeExpr::Kind::Named: {
+                for (auto it = env_.rbegin(); it != env_.rend(); ++it) {
+                    auto f = it->find(t->name);
+                    if (f == it->end()) continue;
+                    if (!t->args.empty()) err(t->span, "'" + t->name + "' does not take type arguments");
+                    use(t->span, f->second.second);
+                    return f->second.first;
+                }
+                if (t->name == "Self") { err(t->span, "'Self' can only be used inside 'impl' and 'trait' blocks"); return T.error_t(); }
+                if (is_primitive_name(t->name) && !t->args.empty()) err(t->span, "type '" + t->name + "' does not take type arguments");
                 if (t->name == "Int") return T.int_t();
                 if (t->name == "Float") return T.float_t();
                 if (t->name == "Bool") return T.bool_t();
                 if (t->name == "String") return T.string_t();
                 if (t->name == "Void") return T.void_t();
-                if (auto it = struct_index.find(t->name); it != struct_index.end()) {
-                    use(t->span, struct_def[static_cast<std::size_t>(it->second)]);
-                    return P.structs[static_cast<std::size_t>(it->second)].type;
+                const bool is_struct = struct_index.count(t->name) > 0;
+                if (is_struct || enum_index.count(t->name)) {
+                    const int idx = is_struct ? struct_index[t->name] : enum_index[t->name];
+                    use(t->span, is_struct ? struct_def_of(idx) : enum_def_of(idx));
+                    const TypeP tmpl = is_struct ? P.structs[static_cast<std::size_t>(idx)].type : P.enums[static_cast<std::size_t>(idx)].type;
+                    if (origin_of(tmpl) < 0) {
+                        if (!t->args.empty()) { err(t->span, "type '" + t->name + "' is not generic"); return T.error_t(); }
+                        return tmpl;
+                    }
+                    const std::vector<TypeP> params = gtypes_[{!is_struct, idx}].params;
+                    if (t->args.size() != params.size()) {
+                        err(t->span, "type '" + t->name + "' expects " + std::to_string(params.size()) + " type argument" +
+                                         (params.size() == 1 ? "" : "s") + ", found " + std::to_string(t->args.size()),
+                            "write the arguments in angle brackets, for example: " + t->name + param_list_text(params));
+                        return T.error_t();
+                    }
+                    std::vector<TypeP> args;
+                    for (std::size_t i = 0; i < t->args.size(); ++i) {
+                        TypeP a = resolve_type(t->args[i].get());
+                        if (a->kind == TK::Void) { err(t->args[i]->span, "Void cannot be a type argument"); a = T.error_t(); }
+                        if (is_error(a)) return T.error_t();
+                        check_bound(params[i], a, t->args[i]->span, "'" + t->name + "'");
+                        args.push_back(a);
+                    }
+                    return instantiate_type(!is_struct, idx, args, t->span);
                 }
-                if (auto it = enum_index.find(t->name); it != enum_index.end()) {
-                    use(t->span, enum_def[static_cast<std::size_t>(it->second)]);
-                    return P.enums[static_cast<std::size_t>(it->second)].type;
+                if (trait_index.count(t->name) || builtin_trait_bits(t->name)) {
+                    err(t->span, "'" + t->name + "' is a trait, not a type",
+                        "use a type parameter with a bound instead, for example: fn f<T: " + t->name + ">(x: T)");
+                    return T.error_t();
                 }
                 std::string help;
                 if (t->name == "int" || t->name == "i64") help = "did you mean 'Int'?";
@@ -257,8 +671,9 @@ private:
             case TypeExpr::Kind::Map: {
                 TypeP k = resolve_type(t->args[0].get());
                 TypeP v = resolve_type(t->args[1].get());
-                if (!is_error(k) && !is_key_type(k)) {
-                    err(t->args[0]->span, "map keys must be Int, String, or Bool, not " + type_name(k)); return T.error_t();
+                if (!is_error(k) && !has_builtin(k, B_Key)) {
+                    err(t->args[0]->span, "map keys must be Int, String, or Bool, not " + type_name(k),
+                        k->kind == TK::Param ? "add the bound " + k->name + ": Key" : ""); return T.error_t();
                 }
                 if (v->kind == TK::Void) { err(t->span, "maps cannot contain Void"); return T.error_t(); }
                 return T.map(k, v);
@@ -280,8 +695,10 @@ private:
     }
 
     void resolve_type_members() {
-        for (std::size_t si = 0; si < P.structs.size(); ++si) {
+        const std::size_t declared_structs = P.structs.size(), declared_enums = P.enums.size();
+        for (std::size_t si = 0; si < declared_structs; ++si) {
             auto& info = P.structs[si];
+            env_.push_back(names_of(info.origin >= 0 ? gtypes_[{false, static_cast<int>(si)}].params : std::vector<TypeP>{}));
             field_def.emplace_back();
             std::set<std::string> seen;
             for (auto& f : info.decl->fields) {
@@ -291,18 +708,20 @@ private:
                 info.field_names.push_back(f.name);
                 info.field_types.push_back(ft);
                 field_def.back().push_back(add_def(f.name, SymKind::Field, f.name + ": " + type_name(ft), f.span, f.doc,
-                                                   struct_def[si]));
+                                                   struct_def_of(static_cast<int>(si))));
             }
+            env_.pop_back();
         }
-        for (std::size_t ei = 0; ei < P.enums.size(); ++ei) {
+        for (std::size_t ei = 0; ei < declared_enums; ++ei) {
             auto& info = P.enums[ei];
+            env_.push_back(names_of(info.origin >= 0 ? gtypes_[{true, static_cast<int>(ei)}].params : std::vector<TypeP>{}));
             variant_def.emplace_back();
             std::set<std::string> seen;
             if (info.decl->variants.empty()) err(info.decl->name_span, "enum '" + info.name + "' must have at least one variant");
             for (auto& v : info.decl->variants) {
                 if (!seen.insert(v.name).second) err(v.span, "duplicate variant '" + v.name + "'");
                 VariantInfo vi; vi.name = v.name;
-                std::string detail = info.name + "." + v.name;
+                std::string detail = info.base + "." + v.name;
                 if (!v.payload.empty()) {
                     detail += "(";
                     for (std::size_t i = 0; i < v.payload.size(); ++i) {
@@ -313,9 +732,17 @@ private:
                     detail += ")";
                 }
                 info.variants.push_back(std::move(vi));
-                variant_def.back().push_back(add_def(v.name, SymKind::Variant, detail, v.span, v.doc, enum_def[ei]));
+                variant_def.back().push_back(add_def(v.name, SymKind::Variant, detail, v.span, v.doc, enum_def_of(static_cast<int>(ei))));
             }
+            env_.pop_back();
         }
+        // Instances named in field types could not be filled before every template was resolved.
+        types_ready_ = true;
+        for (std::size_t k = 0; k < pending_fill_.size(); ++k) fill_instance(pending_fill_[k].first, pending_fill_[k].second);
+        pending_fill_.clear();
+        const auto bounds = pending_bounds_;
+        pending_bounds_.clear();
+        for (auto& b : bounds) check_bound(b.param, b.arg, b.span, b.owner);
     }
 
     // A struct or enum may not contain itself by value (it would have infinite size).
@@ -346,6 +773,8 @@ private:
             return false;
         };
         for (std::size_t i = 0; i < total; ++i) {
+            const int origin = i < ns ? P.structs[i].origin : P.enums[i - ns].origin;
+            if (origin >= 0 && static_cast<std::size_t>(origin) != (i < ns ? i : i - ns)) continue; // report templates, not instances
             std::fill(state.begin(), state.end(), 0);
             if (dfs(i)) {
                 const bool is_struct = i < ns;
@@ -366,7 +795,7 @@ private:
     }
 
     std::string signature(const FnInfo& f) const {
-        std::string s = "fn " + f.qualified + "(";
+        std::string s = "fn " + f.qualified + bounds_text(f.decl->type_params) + "(";
         bool first = true;
         if (f.has_self) { s += f.self_mut ? "var self" : "self"; first = false; }
         for (std::size_t i = 0; i < f.params.size(); ++i) {
@@ -379,7 +808,17 @@ private:
         return s;
     }
 
-    int register_fn(FnDecl* d, int owner, bool owner_is_enum, TypeP self_type, const std::string& owner_name) {
+    // `owner_params` are the owning generic type's parameters (bound from the receiver's type
+    // arguments); `owner_def` overrides the tooling owner (trait methods); `quiet` marks
+    // synthesized declarations (provided trait methods) that must not produce tooling records.
+    int register_fn(FnDecl* d, int owner, bool owner_is_enum, TypeP self_type, const std::string& owner_name,
+                    const std::vector<TypeP>& owner_params = {}, int owner_def_override = -2, bool quiet = false) {
+        if (quiet) ++quiet_;
+        Names names = names_of(owner_params);
+        if (self_type) names["Self"] = {self_type, -1};
+        const std::vector<TypeP> own = declare_type_params(d->type_params, &names);
+        for (TypeP p : own) names[p->name] = {p, tparams_[static_cast<std::size_t>(p->decl)].def};
+        env_.push_back(names);
         FnInfo info;
         info.name = d->name;
         info.qualified = owner_name.empty() ? d->name : owner_name + "." + d->name;
@@ -392,15 +831,119 @@ private:
             info.params.push_back(pt);
         }
         info.ret = d->ret ? resolve_type(d->ret.get()) : T.void_t();
+        env_.pop_back();
+        const bool generic = !own.empty() || !owner_params.empty();
+        info.is_template = generic;
         const int idx = static_cast<int>(P.fns.size());
+        if (generic) {
+            GenericFn g; g.owner_params = owner_params; g.own_params = own;
+            P.generated_decls.push_back(clone_fn(*d));
+            g.pristine = P.generated_decls.back().get();
+            gfns_[idx] = std::move(g);
+        }
         d->index = idx;
         P.fns.push_back(std::move(info));
-        const int owner_def = owner < 0 ? -1
-                              : owner_is_enum ? enum_def[static_cast<std::size_t>(owner)]
-                                              : struct_def[static_cast<std::size_t>(owner)];
-        fn_def.push_back(add_def(d->name, owner >= 0 ? SymKind::Method : SymKind::Function,
+        fn_env_[idx] = names;
+        const int owner_def = owner_def_override != -2 ? owner_def_override
+                              : owner < 0 ? -1
+                              : owner_is_enum ? enum_def_of(owner)
+                                              : struct_def_of(owner);
+        fn_def.push_back(add_def(d->name, self_type ? SymKind::Method : SymKind::Function,
                                  signature(P.fns.back()), d->name_span, d->doc, owner_def));
+        if (quiet) { quiet_fns_.insert(idx); --quiet_; }
         return idx;
+    }
+
+    // ---- traits
+    void collect_trait_methods() {
+        for (auto& td : traits_) {
+            TraitDecl* decl = td.decl;
+            std::set<std::string> seen;
+            for (auto& f : decl->methods) {
+                if (!seen.insert(f->name).second) { err(f->name_span, "method '" + f->name + "' is already declared in this trait"); continue; }
+                if (!f->type_params.empty()) {
+                    err(f->type_params.front().span, "generic trait methods are not supported yet",
+                        "declare the type parameter on the trait's users instead");
+                    f->type_params.clear();
+                }
+                TraitMethod m;
+                m.name = f->name; m.has_self = f->has_self; m.self_mut = f->self_mutable; m.decl = f.get();
+                if (f->has_body) {
+                    const int idx = register_fn(f.get(), -1, false, td.self_param, td.name, {td.self_param}, td.def);
+                    m.params = P.fns[static_cast<std::size_t>(idx)].params;
+                    m.ret = P.fns[static_cast<std::size_t>(idx)].ret;
+                    m.def = fn_def[static_cast<std::size_t>(idx)];
+                    m.provided = idx;
+                } else {
+                    env_.push_back(Names{{"Self", {td.self_param, -1}}});
+                    for (auto& p : f->params) {
+                        TypeP pt = p.type ? resolve_type(p.type.get()) : T.error_t();
+                        if (pt->kind == TK::Void) { err(p.span, "parameters cannot have type Void"); pt = T.error_t(); }
+                        m.params.push_back(pt);
+                    }
+                    m.ret = f->ret ? resolve_type(f->ret.get()) : T.void_t();
+                    env_.pop_back();
+                    FnInfo shown; shown.qualified = td.name + "." + f->name; shown.decl = f.get(); shown.params = m.params; shown.ret = m.ret;
+                    shown.has_self = m.has_self; shown.self_mut = m.self_mut;
+                    m.def = add_def(f->name, SymKind::Method, signature(shown), f->name_span, f->doc, td.def);
+                }
+                td.methods.push_back(std::move(m));
+                P.traits[static_cast<std::size_t>(decl->index)].methods.push_back(f->name);
+            }
+        }
+    }
+
+    std::string trait_sig_text(const TraitMethod& m, TypeP self) {
+        Subst s;
+        (void)self;
+        std::string out = "fn " + m.name + "(";
+        bool first = true;
+        if (m.has_self) { out += m.self_mut ? "var self" : "self"; first = false; }
+        for (std::size_t i = 0; i < m.params.size(); ++i) {
+            if (!first) out += ", ";
+            first = false;
+            out += m.decl->params[i].name + ": " + type_name(m.params[i]);
+        }
+        out += ")";
+        if (m.ret && m.ret->kind != TK::Void) out += " -> " + type_name(m.ret);
+        return out;
+    }
+
+    // Validates `impl Trait for Type` and adds provided methods the impl does not override.
+    void check_trait_impl(ImplDecl& impl, int tid, const std::map<std::string, int>& written, std::map<std::string, int>* methods,
+                          int owner, bool is_enum, TypeP self_type, const std::vector<TypeP>& owner_params) {
+        const TraitData td = traits_[static_cast<std::size_t>(tid)];
+        Subst self_s{{td.self_param->decl, self_type}};
+        for (auto& [name, idx] : written) {
+            const auto it = std::find_if(td.methods.begin(), td.methods.end(), [&](const TraitMethod& m) { return m.name == name; });
+            const FnInfo f = P.fns[static_cast<std::size_t>(idx)];
+            if (it == td.methods.end()) {
+                err(f.decl->name_span, "method '" + name + "' is not a member of trait '" + td.name + "'",
+                    "move it to a separate block: impl " + impl.type_name + " { ... }");
+                continue;
+            }
+            bool same = f.has_self == it->has_self && f.self_mut == it->self_mut && f.params.size() == it->params.size() &&
+                        f.decl->type_params.empty() && f.ret == subst(it->ret, self_s, f.decl->name_span);
+            for (std::size_t i = 0; same && i < f.params.size(); ++i) same = f.params[i] == subst(it->params[i], self_s, f.decl->name_span);
+            if (!same)
+                err(f.decl->name_span, "method '" + name + "' does not match its declaration in trait '" + td.name + "'",
+                    "expected: " + trait_sig_text(*it, self_type) + " (with Self = " + type_name(self_type) + ")");
+        }
+        for (auto& m : td.methods) {
+            if (written.count(m.name)) continue;
+            if (m.provided < 0) {
+                err(impl.name_span, "'" + impl.type_name + "' does not implement '" + m.name + "', required by trait '" + td.name + "'",
+                    "add: " + trait_sig_text(m, self_type) + " { ... }");
+                continue;
+            }
+            if (methods->count(m.name)) {
+                err(impl.name_span, "provided method '" + td.name + "." + m.name + "' conflicts with an existing method of '" + impl.type_name + "'");
+                continue;
+            }
+            P.generated_decls.push_back(clone_fn(*gfns_[m.provided].pristine));
+            FnDecl* d = P.generated_decls.back().get();
+            (*methods)[m.name] = register_fn(d, owner, is_enum, self_type, impl.type_name, owner_params, -2, true);
+        }
     }
 
     void collect_functions() {
@@ -418,32 +961,98 @@ private:
                 std::map<std::string, int>* methods = nullptr;
                 int owner = -1; bool is_enum = false; TypeP self_type = nullptr;
                 std::vector<std::string>* field_names = nullptr;
+                int tid = -1;
+                if (!impl->trait_name.empty()) {
+                    if (auto it = trait_index.find(impl->trait_name); it != trait_index.end()) {
+                        tid = it->second;
+                        use(impl->trait_span, traits_[static_cast<std::size_t>(tid)].def);
+                    } else if (builtin_trait_bits(impl->trait_name)) {
+                        err(impl->trait_span, "'" + impl->trait_name + "' is a built-in trait and cannot be implemented by hand",
+                            bound_help(impl->trait_name)); continue;
+                    } else {
+                        err(impl->trait_span, "unknown trait '" + impl->trait_name + "'"); continue;
+                    }
+                }
                 if (auto it = struct_index.find(impl->type_name); it != struct_index.end()) {
                     owner = it->second; methods = &P.structs[static_cast<std::size_t>(owner)].methods;
                     self_type = P.structs[static_cast<std::size_t>(owner)].type;
                     field_names = &P.structs[static_cast<std::size_t>(owner)].field_names;
-                    use(impl->name_span, struct_def[static_cast<std::size_t>(owner)]);
+                    use(impl->name_span, struct_def_of(owner));
                 } else if (auto it2 = enum_index.find(impl->type_name); it2 != enum_index.end()) {
                     owner = it2->second; is_enum = true; methods = &P.enums[static_cast<std::size_t>(owner)].methods;
                     self_type = P.enums[static_cast<std::size_t>(owner)].type;
-                    use(impl->name_span, enum_def[static_cast<std::size_t>(owner)]);
+                    use(impl->name_span, enum_def_of(owner));
+                } else if (impl->type_name == "Int" || impl->type_name == "Float" || impl->type_name == "Bool" || impl->type_name == "String") {
+                    if (tid < 0) {
+                        err(impl->name_span, "methods can only be added to built-in type '" + impl->type_name + "' through a trait",
+                            "declare a trait and write: impl MyTrait for " + impl->type_name + " { ... }");
+                        continue;
+                    }
+                    methods = &P.primitive_methods[impl->type_name];
+                    self_type = impl->type_name == "Int" ? T.int_t() : impl->type_name == "Float" ? T.float_t()
+                              : impl->type_name == "Bool" ? T.bool_t() : T.string_t();
                 } else {
                     err(impl->name_span, "cannot add methods to unknown type '" + impl->type_name + "'",
                         "methods can be added to structs and enums declared in this program");
                     continue;
                 }
+                // Generic types: methods see the type's parameters. A `where` clause gives this
+                // impl its own copies of the parameters with extra bounds (conditional methods).
+                std::vector<TypeP> owner_params;
+                const int origin = origin_of(self_type);
+                if (origin >= 0) {
+                    owner_params = gtypes_[{is_enum, origin}].params;
+                    if (!impl->where_clauses.empty()) {
+                        std::vector<TypeP> fresh;
+                        for (TypeP p : owner_params) {
+                            TParam tp = tparams_[static_cast<std::size_t>(p->decl)];
+                            tparams_.push_back(tp);
+                            fresh.push_back(T.param(static_cast<int>(tparams_.size()) - 1, p->name));
+                        }
+                        for (auto& w : impl->where_clauses) {
+                            auto f = std::find_if(fresh.begin(), fresh.end(), [&](TypeP p) { return p->name == w.name; });
+                            if (f == fresh.end()) { err(w.span, "'" + w.name + "' is not a type parameter of '" + impl->type_name + "'"); continue; }
+                            use(w.span, tparams_[static_cast<std::size_t>((*f)->decl)].def);
+                            add_bounds((*f)->decl, w);
+                        }
+                        owner_params = fresh;
+                        self_type = instantiate_type(is_enum, origin, fresh, impl->name_span);
+                    }
+                } else if (!impl->where_clauses.empty()) {
+                    err(impl->where_clauses.front().span, "'where' clauses are only allowed on impls of generic types");
+                }
+                if (tid >= 0) {
+                    for (auto& other : impls_) {
+                        if (other.trait != tid) continue;
+                        if ((origin >= 0 && other.origin == origin && other.origin_enum == is_enum) || (origin < 0 && other.target == self_type))
+                            err(impl->name_span, "trait '" + impl->trait_name + "' is already implemented for '" + impl->type_name + "'");
+                    }
+                }
+                std::map<std::string, int> written;
                 for (auto& f : impl->methods) {
                     if (methods->count(f->name)) { err(f->name_span, "method '" + f->name + "' is already defined"); continue; }
                     if (field_names && std::find(field_names->begin(), field_names->end(), f->name) != field_names->end())
                         err(f->name_span, "method '" + f->name + "' has the same name as a field");
-                    (*methods)[f->name] = register_fn(f.get(), owner, is_enum, self_type, impl->type_name);
+                    if (owner < 0) {
+                        for (auto& bm : members_of(P, self_type))
+                            if (bm.name == f->name) err(f->name_span, "'" + f->name + "' is already a built-in method of " + impl->type_name);
+                    }
+                    const int idx = register_fn(f.get(), owner, is_enum, self_type, impl->type_name, owner_params);
+                    (*methods)[f->name] = idx;
+                    written[f->name] = idx;
+                }
+                if (tid >= 0) {
+                    check_trait_impl(*impl, tid, written, methods, owner, is_enum, self_type, owner_params);
+                    TraitImpl rec; rec.trait = tid; rec.target = self_type; rec.origin = origin; rec.origin_enum = is_enum; rec.params = owner_params;
+                    impls_.push_back(rec);
                 }
             }
         }
         for (auto& [name, idx] : fn_index) {
             if (name == "main") {
                 const auto& f = P.fns[static_cast<std::size_t>(idx)];
-                if (!f.params.empty() || f.ret->kind != TK::Void)
+                if (f.is_template) err(f.decl->name_span, "'main' cannot be generic");
+                else if (!f.params.empty() || f.ret->kind != TK::Void)
                     err(f.decl->name_span, "'main' must take no parameters and return nothing");
                 else P.user_main = idx;
             }
@@ -585,7 +1194,7 @@ private:
         const Span end = ctx->scope_ends.empty() ? Span{} : ctx->scope_ends.back();
         s.def = add_def(name, param ? SymKind::Param : SymKind::Local,
                         std::string(mut ? "var " : "let ") + name + ": " + type_name(type), span);
-        P.defs.back().scope_end = end;
+        if (s.def >= 0) P.defs[static_cast<std::size_t>(s.def)].scope_end = end;
         syms.push_back(s);
         const int id = static_cast<int>(syms.size()) - 1;
         scope[name] = id;
@@ -618,6 +1227,38 @@ private:
 
     // ------------------------------------------------------------------ functions
     void check_function(int idx) {
+        FnInfo& f = P.fns[static_cast<std::size_t>(idx)];
+        const bool tmpl = f.is_template;
+        const bool instance = f.instance_of >= 0;
+        const bool quiet = instance || quiet_fns_.count(idx) > 0;
+        const auto env_it = fn_env_.find(idx);
+        if (env_it != fn_env_.end()) env_.push_back(env_it->second);
+        if (quiet) ++quiet_;
+        if (tmpl) ++abstract_;
+        const int saved_depth = depth_;
+        const std::string saved_inst = inst_name_;
+        if (instance) { depth_ = inst_depth_[idx]; inst_name_ = f.qualified; }
+        const std::size_t errors_before = D.error_count();
+        check_body(idx);
+        if (tmpl) { auto& g = gfns_[idx]; g.checked = true; g.body_ok = D.error_count() == errors_before; }
+        depth_ = saved_depth;
+        inst_name_ = saved_inst;
+        if (tmpl) --abstract_;
+        if (quiet) --quiet_;
+        if (env_it != fn_env_.end()) env_.pop_back();
+    }
+
+    // Instances are checked after every ordinary body, since checking may request more instances.
+    void check_instances() {
+        for (std::size_t k = 0; k < worklist_.size(); ++k) {
+            const int idx = worklist_[k];
+            const int tmpl = P.fns[static_cast<std::size_t>(idx)].instance_of;
+            if (!gfns_[tmpl].body_ok) continue; // the template's own errors were already reported
+            check_function(idx);
+        }
+    }
+
+    void check_body(int idx) {
         FnInfo& f = P.fns[static_cast<std::size_t>(idx)];
         Ctx c; c.ret = f.ret; c.decl = f.decl;
         Ctx* saved = ctx; ctx = &c;
@@ -945,7 +1586,9 @@ private:
         if (is_error(l) || is_error(r)) return T.error_t();
         if (op == "+" && l->kind == TK::String && r->kind == TK::String) return T.string_t();
         if (l == r && (l->kind == TK::Int || l->kind == TK::Float)) return l;
+        if (l == r && l->kind == TK::Param && has_builtin(l, B_Num)) return l;
         std::string help;
+        if (l == r && l->kind == TK::Param) help = "add a bound: " + l->name + ": Num";
         if ((l->kind == TK::Int && r->kind == TK::Float) || (l->kind == TK::Float && r->kind == TK::Int))
             help = "mixing Int and Float requires an explicit conversion with float(...) or int(...)";
         else if (op == "+" && (l->kind == TK::String || r->kind == TK::String))
@@ -994,7 +1637,7 @@ private:
                     if (t->kind != TK::Bool) { err(e.span, "operator '!' requires Bool, found " + type_name(t)); return set(e, T.error_t()); }
                     return set(e, t);
                 }
-                if (!is_numeric(t)) { err(e.span, "operator '-' requires Int or Float, found " + type_name(t)); return set(e, T.error_t()); }
+                if (!numeric_like(t)) { err(e.span, "operator '-' requires Int or Float, found " + type_name(t)); return set(e, T.error_t()); }
                 return set(e, t);
             }
             case Expr::Kind::Binary: return binary(e);
@@ -1021,11 +1664,11 @@ private:
             }
             case Expr::Kind::Call: return call(e, expected);
             case Expr::Kind::MethodCall: return method_call(e, expected);
-            case Expr::Kind::Field: return field(e);
+            case Expr::Kind::Field: return field(e, expected);
             case Expr::Kind::Index: return index(e);
             case Expr::Kind::Array: return array_lit(e, expected);
             case Expr::Kind::Map: return map_lit(e, expected);
-            case Expr::Kind::StructLit: return struct_lit(e);
+            case Expr::Kind::StructLit: return struct_lit(e, expected);
             case Expr::Kind::Lambda: return lambda(e, expected);
             case Expr::Kind::Match: return match_expr(e, expected);
             case Expr::Kind::EnumCase: case Expr::Kind::If: break;
@@ -1033,9 +1676,11 @@ private:
         return set(e, T.error_t());
     }
 
+    bool numeric_like(TypeP t) const { return is_numeric(t) || (t && t->kind == TK::Param && has_builtin(t, B_Num)); }
     bool printable(TypeP t) const {
         if (!t) return false;
         switch (t->kind) {
+            case TK::Param: return (tparams_[static_cast<std::size_t>(t->decl)].builtin & B_Show) != 0;
             case TK::Void: case TK::Fn: return false;
             case TK::Array: case TK::Optional: return printable(t->a);
             case TK::Map: return printable(t->a) && printable(t->b);
@@ -1046,6 +1691,7 @@ private:
         if (!t) return false;
         switch (t->kind) {
             case TK::Fn: case TK::Void: return false;
+            case TK::Param: return (tparams_[static_cast<std::size_t>(t->decl)].builtin & B_Eq) != 0;
             case TK::Array: case TK::Optional: return comparable_eq(t->a);
             case TK::Map: return comparable_eq(t->b);
             case TK::Struct:
@@ -1088,6 +1734,12 @@ private:
         }
         if (auto it = fn_index.find(e.text); it != fn_index.end()) {
             const FnInfo& f = P.fns[static_cast<std::size_t>(it->second)];
+            if (f.is_template) {
+                use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
+                err(e.span, "generic function '" + e.text + "' cannot be used as a value yet",
+                    "wrap it in a closure with concrete types, for example: fn(x: Int) => " + e.text + "(x)");
+                return set(e, T.error_t());
+            }
             e.ref = RefKind::Function; e.ref_id = it->second;
             use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
             return set(e, T.fn(f.params, f.ret));
@@ -1164,9 +1816,11 @@ private:
         TypeP r = expr(*e.right, l);
         if (op == "<" || op == "<=" || op == ">" || op == ">=") {
             if (is_error(l) || is_error(r)) return set(e, T.bool_t());
-            if (l != r || !(l->kind == TK::Int || l->kind == TK::Float || l->kind == TK::String))
+            if (l != r || !(l->kind == TK::Int || l->kind == TK::Float || l->kind == TK::String || (l->kind == TK::Param && has_builtin(l, B_Ord))))
                 err(e.span, "operator '" + op + "' cannot compare " + type_name(l) + " and " + type_name(r),
-                    l != r && is_numeric(l) && is_numeric(r) ? "convert one side with float(...) or int(...)" : "ordering is defined for Int, Float, and String");
+                    l != r && is_numeric(l) && is_numeric(r) ? "convert one side with float(...) or int(...)"
+                    : l == r && l->kind == TK::Param ? "add a bound: " + l->name + ": Ord"
+                                                     : "ordering is defined for Int, Float, String, and type parameters bounded by Ord");
             return set(e, T.bool_t());
         }
         if (op == "%" && !is_error(l) && l->kind == TK::String) {
@@ -1203,6 +1857,11 @@ private:
                     const FnInfo f = P.fns[static_cast<std::size_t>(it->second)];
                     callee.ref = RefKind::Function; callee.ref_id = it->second;
                     use(callee.span, fn_def[static_cast<std::size_t>(it->second)]);
+                    if (gfns_.count(it->second)) {
+                        const TypeP r = generic_call(e, it->second, {}, expected, "'" + f.name + "'");
+                        callee.ref_id = e.ref_id;
+                        return set(e, r);
+                    }
                     e.ref = RefKind::Function; e.ref_id = it->second;
                     check_args(e, f.params, "'" + f.name + "'");
                     return set(e, f.ret);
@@ -1234,6 +1893,217 @@ private:
         return set(e, ft->a);
     }
 
+    // ---- generic calls (see docs/generics.md)
+    struct InferItem { Expr* e; TypeP pattern; std::string label; };
+    // Binds the type parameters in `all` that `s` leaves open from the arguments (non-closures
+    // first, then the expected result type, then closures, whose parameter types may need the
+    // earlier bindings), checks the bounds and every argument, and returns the result type.
+    TypeP infer(std::vector<InferItem>& items, TypeP ret, TypeP expected, const std::vector<TypeP>& all, Subst& s,
+                const Span& sp, const std::string& what, bool& ok) {
+        std::set<int> free;
+        for (TypeP p : all) if (!s.count(p->decl)) free.insert(p->decl);
+        std::vector<TypeP> got(items.size(), nullptr);
+        // Closures, null, and empty literals take their type from context, so they wait.
+        auto deferred = [](const Expr& x) {
+            return x.kind == Expr::Kind::Lambda || x.kind == Expr::Kind::Null ||
+                   ((x.kind == Expr::Kind::Array || x.kind == Expr::Kind::Map) && x.args.empty());
+        };
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (deferred(*items[i].e)) continue;
+            TypeP want = mentions_unbound(items[i].pattern, free, s) ? nullptr : subst(items[i].pattern, s, sp);
+            got[i] = expr(*items[i].e, want);
+            unify(items[i].pattern, got[i], s, free);
+        }
+        if (expected && !is_error(expected) && ret && expected->kind != TK::Void) {
+            TypeP exp = expected;
+            if (exp->kind == TK::Optional && ret->kind != TK::Optional) exp = exp->a;
+            unify(ret, exp, s, free);
+        }
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!deferred(*items[i].e)) continue;
+            Subst partial = s;
+            for (int f : free) if (!partial.count(f)) partial[f] = T.error_t();
+            got[i] = expr(*items[i].e, subst(items[i].pattern, partial, sp));
+            unify(items[i].pattern, got[i], s, free);
+        }
+        for (TypeP p : all) {
+            if (s.count(p->decl)) continue;
+            err(sp, "cannot infer type parameter '" + p->name + "' of " + what,
+                "pass arguments that mention " + p->name + ", or give the result an annotated type");
+            s[p->decl] = T.error_t();
+            ok = false;
+        }
+        for (TypeP p : all) {
+            TypeP a = s[p->decl];
+            std::string why;
+            if (is_error(a) || satisfies(p, a, &why)) continue;
+            err(sp, what + " requires " + p->name + ": " + why + ", but " + type_name(a) + " does not implement '" + why + "'",
+                bound_help(why));
+            ok = false;
+        }
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!got[i]) continue;
+            TypeP want = subst(items[i].pattern, s, sp);
+            require(*items[i].e, got[i], want, items[i].label);
+        }
+        return ok ? subst(ret, s, sp) : T.error_t();
+    }
+
+    // Calls generic function `tmpl`; `preset` binds the owner type's parameters from the receiver.
+    TypeP generic_call(Expr& e, int tmpl, Subst preset, TypeP expected, const std::string& what) {
+        const FnInfo f = P.fns[static_cast<std::size_t>(tmpl)];
+        const GenericFn g = gfns_[tmpl];
+        e.ref = RefKind::Function; e.ref_id = tmpl;
+        if (e.args.size() != f.params.size()) {
+            arity(e, e.args.size(), f.params.size(), what);
+            for (auto& a : e.args) expr(*a, nullptr);
+            return T.error_t();
+        }
+        std::vector<InferItem> items;
+        for (std::size_t i = 0; i < e.args.size(); ++i) items.push_back({e.args[i].get(), f.params[i], "argument " + std::to_string(i + 1) + " of " + what});
+        std::vector<TypeP> all = g.owner_params;
+        all.insert(all.end(), g.own_params.begin(), g.own_params.end());
+        bool ok = true;
+        const TypeP ret = infer(items, f.ret, expected, all, preset, e.span, what, ok);
+        if (!ok) return T.error_t();
+        bool concrete = true;
+        for (TypeP p : all) if (contains_param(preset[p->decl])) concrete = false;
+        if (concrete) {
+            const int inst = instantiate_fn(tmpl, preset, e.span);
+            if (inst < 0) return T.error_t();
+            e.ref_id = inst;
+        }
+        return ret;
+    }
+
+    int instantiate_fn(int tmpl, const Subst& s, const Span& sp) {
+        std::vector<TypeP> owner_args, own_args;
+        std::string key;
+        {
+            const GenericFn& g = gfns_[tmpl];
+            for (TypeP p : g.owner_params) owner_args.push_back(s.at(p->decl));
+            for (TypeP p : g.own_params) own_args.push_back(s.at(p->decl));
+            for (TypeP a : owner_args) key += type_key(*a) + ";";
+            key += "|";
+            for (TypeP a : own_args) key += type_key(*a) + ";";
+            if (auto it = g.instances.find(key); it != g.instances.end()) return it->second;
+        }
+        const int depth = depth_ + 1;
+        if (depth > 64) {
+            if (!depth_reported_)
+                err(sp, "generic instantiation is too deep (more than 64 nested instances)",
+                    "a generic function probably calls itself with a growing type argument, such as f([x]) inside f");
+            depth_reported_ = true;
+            return -1;
+        }
+        FnInfo info = P.fns[static_cast<std::size_t>(tmpl)];
+        for (auto& p : info.params) p = subst(p, s, sp);
+        info.ret = subst(info.ret, s, sp);
+        if (info.self_type) info.self_type = subst(info.self_type, s, sp);
+        info.is_template = false; info.instance_of = tmpl;
+        info.type_args = owner_args;
+        info.type_args.insert(info.type_args.end(), own_args.begin(), own_args.end());
+        if (info.self_type && (info.self_type->kind == TK::Struct || info.self_type->kind == TK::Enum) && info.owner >= 0)
+            info.owner = info.self_type->decl;
+        info.qualified = (info.self_type ? type_name(info.self_type) + "." : std::string{}) + info.name + param_list_text(own_args);
+        P.generated_decls.push_back(clone_fn(*gfns_[tmpl].pristine));
+        FnDecl* d = P.generated_decls.back().get();
+        const int idx = static_cast<int>(P.fns.size());
+        d->index = idx;
+        info.decl = d;
+        P.fns.push_back(std::move(info));
+        fn_def.push_back(fn_def[static_cast<std::size_t>(tmpl)]);
+        Names env = fn_env_[tmpl];
+        for (auto& [n, v] : env) { (void)n; v.first = subst(v.first, s, sp); }
+        fn_env_[idx] = std::move(env);
+        inst_depth_[idx] = depth;
+        worklist_.push_back(idx);
+        gfns_[tmpl].instances[key] = idx;
+        return idx;
+    }
+
+    // A type used as an expression receiver: `Self`/type parameters (bare = false, the
+    // arguments are fixed) or a declared type, primitive, struct, or enum (bare = true).
+    TypeP type_ref(Expr& e, bool& bare) {
+        bare = false;
+        if (e.kind != Expr::Kind::Ident) return nullptr;
+        if (ctx && !ctx->const_ctx && lookup_in(ctx, e.text) >= 0) return nullptr;
+        for (auto it = env_.rbegin(); it != env_.rend(); ++it) {
+            if (auto f = it->find(e.text); f != it->end()) {
+                use(e.span, f->second.second);
+                e.ref = RefKind::Type;
+                e.type_id = (f->second.first->kind == TK::Struct || f->second.first->kind == TK::Enum) ? f->second.first->decl : -1;
+                return f->second.first;
+            }
+        }
+        bare = true;
+        if (auto it = struct_index.find(e.text); it != struct_index.end()) {
+            e.ref = RefKind::Type; e.type_id = it->second;
+            use(e.span, struct_def_of(it->second));
+            return P.structs[static_cast<std::size_t>(it->second)].type;
+        }
+        if (auto it = enum_index.find(e.text); it != enum_index.end()) {
+            e.ref = RefKind::Type; e.type_id = it->second;
+            use(e.span, enum_def_of(it->second));
+            return P.enums[static_cast<std::size_t>(it->second)].type;
+        }
+        TypeP prim = e.text == "Int" ? T.int_t() : e.text == "Float" ? T.float_t() : e.text == "Bool" ? T.bool_t()
+                   : e.text == "String" ? T.string_t() : nullptr;
+        if (prim) { e.ref = RefKind::Type; e.type_id = -1; }
+        return prim;
+    }
+
+    // Methods declared by the traits that bound type parameter `p`.
+    const TraitMethod* trait_method(TypeP p, const std::string& name, std::string* trait_name) {
+        for (int tr : tparams_[static_cast<std::size_t>(p->decl)].traits) {
+            for (auto& m : traits_[static_cast<std::size_t>(tr)].methods)
+                if (m.name == name) { if (trait_name) *trait_name = traits_[static_cast<std::size_t>(tr)].name; return &m; }
+        }
+        return nullptr;
+    }
+    std::string traits_declaring(const std::string& name) const {
+        std::string out;
+        for (auto& t : traits_)
+            for (auto& m : t.methods) if (m.name == name) out += (out.empty() ? "" : ", ") + t.name;
+        return out;
+    }
+    TypeP param_method(Expr& e, TypeP p, bool is_static) {
+        std::string tname;
+        const TraitMethod* m = trait_method(p, e.text, &tname);
+        if (!m) {
+            const std::string decl = traits_declaring(e.text);
+            err(e.span, "type parameter '" + p->name + "' has no " + (is_static ? "static " : "") + "method named '" + e.text + "'",
+                decl.empty() ? "methods on type parameters come from their trait bounds" : "add a bound: " + p->name + ": " + decl);
+            for (auto& a : e.args) expr(*a, nullptr);
+            return T.error_t();
+        }
+        const TraitMethod copy = *m;
+        use(e.span, copy.def);
+        Subst self{{traits_[static_cast<std::size_t>(trait_index[tname])].self_param->decl, p}};
+        std::vector<TypeP> params;
+        for (TypeP t : copy.params) params.push_back(subst(t, self, e.span));
+        if (copy.has_self == is_static) {
+            err(e.span, is_static ? "'" + tname + "." + e.text + "' is an instance method; call it on a value"
+                                  : "'" + tname + "." + e.text + "' is a static method; call it on the type",
+                is_static ? "example: value." + e.text + "(...)" : "example: " + p->name + "." + e.text + "(...)");
+        }
+        if (!is_static && copy.self_mut) {
+            e.place_mutating = true;
+            check_mutating_receiver(e);
+            e.temp_slot = ctx->next_slot; ctx->next_slot += 8 + static_cast<int>(params.size());
+        }
+        check_args(e, params, "'" + tname + "." + e.text + "'");
+        return subst(copy.ret, self, e.span);
+    }
+    Subst owner_preset(int fn, TypeP receiver) {
+        Subst s;
+        const auto g = gfns_.find(fn);
+        if (g == gfns_.end() || g->second.owner_params.empty() || !receiver || origin_of(receiver) < 0) return s;
+        const std::vector<TypeP> args = type_args_of(receiver);
+        for (std::size_t i = 0; i < g->second.owner_params.size() && i < args.size(); ++i) s[g->second.owner_params[i]->decl] = args[i];
+        return s;
+    }
+
     TypeP builtin_free(Expr& e, Builtin b) {
         auto args_any = [&]() { std::vector<TypeP> ts; for (auto& a : e.args) ts.push_back(expr(*a, nullptr)); return ts; };
         const std::string name = std::string("'") + builtin_name(b) + "'";
@@ -1255,7 +2125,7 @@ private:
             case Builtin::ToInt: case Builtin::ToFloat: {
                 auto ts = args_any();
                 arity(e, ts.size(), 1, name);
-                if (ts.size() == 1 && !is_error(ts[0]) && !is_numeric(ts[0])) {
+                if (ts.size() == 1 && !is_error(ts[0]) && !numeric_like(ts[0])) {
                     err(e.args[0]->span, std::string(builtin_name(b)) + "() expects Int or Float, found " + type_name(ts[0]),
                         ts[0]->kind == TK::String ? std::string("use parse_") + (b == Builtin::ToInt ? "int" : "float") + "(text), which returns null for invalid input" : "");
                 }
@@ -1269,14 +2139,14 @@ private:
             case Builtin::Abs: {
                 auto ts = args_any();
                 arity(e, ts.size(), 1, name);
-                if (ts.size() == 1 && !is_error(ts[0]) && !is_numeric(ts[0])) { err(e.args[0]->span, "abs() expects Int or Float"); return T.error_t(); }
+                if (ts.size() == 1 && !is_error(ts[0]) && !numeric_like(ts[0])) { err(e.args[0]->span, "abs() expects Int or Float"); return T.error_t(); }
                 return ts.empty() ? T.error_t() : ts[0];
             }
             case Builtin::Min: case Builtin::Max: {
                 auto ts = args_any();
                 arity(e, ts.size(), 2, name);
                 if (ts.size() == 2 && !is_error(ts[0]) && !is_error(ts[1])) {
-                    if (ts[0] != ts[1] || !is_numeric(ts[0])) {
+                    if (ts[0] != ts[1] || !numeric_like(ts[0])) {
                         err(e.span, std::string(builtin_name(b)) + "() expects two Ints or two Floats, found " + type_name(ts[0]) + " and " + type_name(ts[1]));
                         return T.error_t();
                     }
@@ -1302,85 +2172,38 @@ private:
         return T.error_t();
     }
 
-    bool type_name_ref(Expr& e, int& struct_id, int& enum_id) {
-        struct_id = enum_id = -1;
-        if (e.kind != Expr::Kind::Ident) return false;
-        if (ctx && !ctx->const_ctx && lookup_in(ctx, e.text) >= 0) return false;
-        if (auto it = struct_index.find(e.text); it != struct_index.end()) {
-            struct_id = it->second; e.ref = RefKind::Type; e.type_id = it->second;
-            use(e.span, struct_def[static_cast<std::size_t>(it->second)]);
-            return true;
-        }
-        if (auto it = enum_index.find(e.text); it != enum_index.end()) {
-            enum_id = it->second; e.ref = RefKind::Type; e.type_id = it->second;
-            use(e.span, enum_def[static_cast<std::size_t>(it->second)]);
-            return true;
-        }
-        return false;
-    }
-
     TypeP method_call(Expr& e, TypeP expected) {
-        int sid, eid;
-        if (type_name_ref(*e.left, sid, eid)) {
-            std::map<std::string, int>* methods = sid >= 0 ? &P.structs[static_cast<std::size_t>(sid)].methods
-                                                           : &P.enums[static_cast<std::size_t>(eid)].methods;
-            const std::string tname = sid >= 0 ? P.structs[static_cast<std::size_t>(sid)].name : P.enums[static_cast<std::size_t>(eid)].name;
-            if (eid >= 0) {
-                auto& en = P.enums[static_cast<std::size_t>(eid)];
-                for (std::size_t v = 0; v < en.variants.size(); ++v) {
-                    if (en.variants[v].name != e.text) continue;
-                    e.kind = Expr::Kind::EnumCase; e.type_id = eid; e.variant = static_cast<int>(v);
-                    use(e.span, variant_def[static_cast<std::size_t>(eid)][v]);
-                    if (en.variants[v].payload.empty()) {
-                        err(e.span, "variant '" + tname + "." + e.text + "' has no payload", "write it without parentheses: " + tname + "." + e.text);
-                        for (auto& a : e.args) expr(*a, nullptr);
-                    } else {
-                        check_args(e, en.variants[v].payload, "variant '" + tname + "." + e.text + "'");
-                    }
-                    return set(e, en.type);
-                }
-            }
-            auto it = methods->find(e.text);
-            if (it == methods->end()) {
-                err(e.span, "type '" + tname + "' has no " + (eid >= 0 ? "variant or " : "") + "static method named '" + e.text + "'");
-                for (auto& a : e.args) expr(*a, nullptr);
-                return set(e, T.error_t());
-            }
-            const FnInfo f = P.fns[static_cast<std::size_t>(it->second)];
-            use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
-            if (f.has_self) {
-                err(e.span, "'" + f.qualified + "' is an instance method; call it on a value", "example: value." + e.text + "(...)");
-                for (auto& a : e.args) expr(*a, nullptr);
-                return set(e, f.ret);
-            }
-            e.ref = RefKind::Function; e.ref_id = it->second;
-            check_args(e, f.params, "'" + f.qualified + "'");
-            return set(e, f.ret);
-        }
-
+        bool bare = false;
+        if (TypeP ty = type_ref(*e.left, bare)) return set(e, static_call(e, ty, bare, expected));
         TypeP rt = expr(*e.left, nullptr);
-        P.member_sites.push_back({e.span, rt});
+        member_site(e.span, rt);
         if (is_error(rt)) { for (auto& a : e.args) expr(*a, nullptr); return set(e, rt); }
 
-        if (rt->kind == TK::Struct || rt->kind == TK::Enum) {
-            auto& methods = rt->kind == TK::Struct ? P.structs[static_cast<std::size_t>(rt->decl)].methods
-                                                   : P.enums[static_cast<std::size_t>(rt->decl)].methods;
-            auto it = methods.find(e.text);
-            if (it != methods.end()) {
-                const FnInfo f = P.fns[static_cast<std::size_t>(it->second)];
-                use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
+        if (rt->kind == TK::Param) return set(e, param_method(e, rt, false));
+        std::map<std::string, int>* own = nullptr;
+        if (rt->kind == TK::Struct || rt->kind == TK::Enum) own = &methods_of(rt);
+        else if (auto pm = P.primitive_methods.find(type_name(rt)); pm != P.primitive_methods.end()) own = &pm->second;
+        if (own) {
+            const auto it = own->find(e.text);
+            if (it != own->end()) {
+                const int idx = it->second;
+                const FnInfo f = P.fns[static_cast<std::size_t>(idx)];
+                use(e.span, fn_def[static_cast<std::size_t>(idx)]);
                 if (!f.has_self) {
                     err(e.span, "'" + f.qualified + "' is a static method; call it on the type", "example: " + type_name(rt) + "." + e.text + "(...)");
                 }
-                e.ref = RefKind::Function; e.ref_id = it->second;
+                e.ref = RefKind::Function; e.ref_id = idx;
                 if (f.self_mut) {
                     e.place_mutating = true;
                     check_mutating_receiver(e);
                     e.temp_slot = ctx->next_slot; ctx->next_slot += 8 + static_cast<int>(f.params.size());
                 }
+                if (gfns_.count(idx)) return set(e, generic_call(e, idx, owner_preset(idx, rt), expected, "'" + f.qualified + "'"));
                 check_args(e, f.params, "'" + f.qualified + "'");
                 return set(e, f.ret);
             }
+        }
+        if (rt->kind == TK::Struct || rt->kind == TK::Enum) {
             if (rt->kind == TK::Struct) {
                 auto& st = P.structs[static_cast<std::size_t>(rt->decl)];
                 for (std::size_t i = 0; i < st.field_names.size(); ++i) {
@@ -1389,7 +2212,7 @@ private:
                         auto fld = std::make_unique<Expr>();
                         fld->kind = Expr::Kind::Field; fld->span = e.span; fld->text = e.text;
                         fld->left = std::move(e.left); fld->field_index = static_cast<int>(i); fld->type = st.field_types[i];
-                        use(e.span, field_def[static_cast<std::size_t>(rt->decl)][i]);
+                        use(e.span, field_def_of(rt->decl, i));
                         e.kind = Expr::Kind::Call; e.left = std::move(fld);
                         check_args(e, st.field_types[i]->params, "field '" + e.left->text + "'");
                         return set(e, st.field_types[i]->a);
@@ -1401,6 +2224,66 @@ private:
             return set(e, T.error_t());
         }
         return set(e, builtin_method(e, rt, expected));
+    }
+
+    TypeP static_call(Expr& e, TypeP ty, bool bare, TypeP expected) {
+        if (is_error(ty)) { for (auto& a : e.args) expr(*a, nullptr); return T.error_t(); }
+        if (ty->kind == TK::Param) return param_method(e, ty, true);
+        const std::string tname = type_name(ty);
+        if (ty->kind == TK::Enum) {
+            const int origin = origin_of(ty);
+            const auto variants = P.enums[static_cast<std::size_t>(ty->decl)].variants;
+            const std::string base = P.enums[static_cast<std::size_t>(ty->decl)].base;
+            for (std::size_t v = 0; v < variants.size(); ++v) {
+                if (variants[v].name != e.text) continue;
+                e.kind = Expr::Kind::EnumCase; e.type_id = ty->decl; e.variant = static_cast<int>(v);
+                use(e.span, variant_def_of(ty->decl, v));
+                const std::string what = "variant '" + base + "." + e.text + "'";
+                if (variants[v].payload.empty()) {
+                    err(e.span, what + " has no payload", "write it without parentheses: " + base + "." + e.text);
+                    for (auto& a : e.args) expr(*a, nullptr);
+                    return ty;
+                }
+                if (bare && origin >= 0) {
+                    if (e.args.size() != variants[v].payload.size()) {
+                        arity(e, e.args.size(), variants[v].payload.size(), what);
+                        for (auto& a : e.args) expr(*a, nullptr);
+                        return T.error_t();
+                    }
+                    std::vector<InferItem> items;
+                    for (std::size_t i = 0; i < e.args.size(); ++i)
+                        items.push_back({e.args[i].get(), variants[v].payload[i], "argument " + std::to_string(i + 1) + " of " + what});
+                    Subst sb; bool ok = true;
+                    TypeP r = infer(items, ty, expected, gtypes_[{true, origin}].params, sb, e.span, what, ok);
+                    if (!is_error(r)) e.type_id = r->decl;
+                    return r;
+                }
+                check_args(e, variants[v].payload, what);
+                return ty;
+            }
+        }
+        std::map<std::string, int>* methods = nullptr;
+        if (ty->kind == TK::Struct || ty->kind == TK::Enum) methods = &methods_of(ty);
+        else if (auto pm = P.primitive_methods.find(tname); pm != P.primitive_methods.end()) methods = &pm->second;
+        const auto it = methods ? methods->find(e.text) : std::map<std::string, int>::iterator{};
+        if (!methods || it == methods->end()) {
+            err(e.span, "type '" + (bare && origin_of(ty) >= 0 ? (ty->kind == TK::Enum ? P.enums[static_cast<std::size_t>(ty->decl)].base : P.structs[static_cast<std::size_t>(ty->decl)].base) : tname) +
+                            "' has no " + (ty->kind == TK::Enum ? "variant or " : "") + "static method named '" + e.text + "'");
+            for (auto& a : e.args) expr(*a, nullptr);
+            return T.error_t();
+        }
+        const int idx = it->second;
+        const FnInfo f = P.fns[static_cast<std::size_t>(idx)];
+        use(e.span, fn_def[static_cast<std::size_t>(idx)]);
+        if (f.has_self) {
+            err(e.span, "'" + f.qualified + "' is an instance method; call it on a value", "example: value." + e.text + "(...)");
+            for (auto& a : e.args) expr(*a, nullptr);
+            return T.error_t();
+        }
+        if (gfns_.count(idx)) return generic_call(e, idx, bare ? Subst{} : owner_preset(idx, ty), expected, "'" + f.qualified + "'");
+        e.ref = RefKind::Function; e.ref_id = idx;
+        check_args(e, f.params, "'" + f.qualified + "'");
+        return f.ret;
     }
 
     std::string member_hint(TypeP t, const std::string& name) {
@@ -1491,7 +2374,7 @@ private:
                 case Builtin::ArrSlice: check_args(e, {T.int_t(), T.int_t()}, what); return rt;
                 case Builtin::ArrReversed: check_args(e, {}, what); return rt;
                 case Builtin::ArrSort:
-                    if (E->kind != TK::Int && E->kind != TK::Float && E->kind != TK::String)
+                    if (E->kind != TK::Int && E->kind != TK::Float && E->kind != TK::String && !(E->kind == TK::Param && has_builtin(E, B_Ord)))
                         err(e.span, "sort() requires elements of type Int, Float, or String, found " + type_name(E));
                     check_args(e, {}, what); return T.void_t();
                 case Builtin::ArrJoin:
@@ -1557,39 +2440,54 @@ private:
         for (auto& a : e.args) expr(*a, nullptr);
     }
 
-    TypeP field(Expr& e) {
-        int sid, eid;
-        if (type_name_ref(*e.left, sid, eid)) {
-            if (eid >= 0) {
-                auto& en = P.enums[static_cast<std::size_t>(eid)];
-                for (std::size_t v = 0; v < en.variants.size(); ++v) {
-                    if (en.variants[v].name != e.text) continue;
-                    e.kind = Expr::Kind::EnumCase; e.type_id = eid; e.variant = static_cast<int>(v);
-                    use(e.span, variant_def[static_cast<std::size_t>(eid)][v]);
-                    if (!en.variants[v].payload.empty())
-                        err(e.span, "variant '" + en.name + "." + e.text + "' needs " + std::to_string(en.variants[v].payload.size()) + " payload value(s)",
-                            "example: " + en.name + "." + e.text + "(...)");
-                    return set(e, en.type);
+    TypeP field(Expr& e, TypeP expected) {
+        bool bare = false;
+        if (TypeP ty = type_ref(*e.left, bare)) {
+            if (is_error(ty)) return set(e, ty);
+            if (ty->kind == TK::Enum) {
+                const auto variants = P.enums[static_cast<std::size_t>(ty->decl)].variants;
+                const std::string base = P.enums[static_cast<std::size_t>(ty->decl)].base;
+                for (std::size_t v = 0; v < variants.size(); ++v) {
+                    if (variants[v].name != e.text) continue;
+                    e.kind = Expr::Kind::EnumCase; e.type_id = ty->decl; e.variant = static_cast<int>(v);
+                    use(e.span, variant_def_of(ty->decl, v));
+                    if (!variants[v].payload.empty())
+                        err(e.span, "variant '" + base + "." + e.text + "' needs " + std::to_string(variants[v].payload.size()) + " payload value(s)",
+                            "example: " + base + "." + e.text + "(...)");
+                    TypeP result = ty;
+                    if (bare && origin_of(ty) >= 0) {
+                        TypeP exp = expected && expected->kind == TK::Optional ? expected->a : expected;
+                        if (exp && exp->kind == TK::Enum && origin_of(exp) == origin_of(ty)) {
+                            result = exp;
+                        } else {
+                            if (!exp || !is_error(exp))
+                                err(e.span, "cannot infer the type arguments of '" + base + "." + e.text + "'",
+                                    "annotate the expected type, for example: let value: " + P.enums[static_cast<std::size_t>(ty->decl)].name + " = " + base + "." + e.text);
+                            return set(e, T.error_t());
+                        }
+                    }
+                    e.type_id = result->decl;
+                    return set(e, result);
                 }
-                err(e.span, "enum '" + en.name + "' has no variant named '" + e.text + "'");
+                err(e.span, "enum '" + (bare ? base : type_name(ty)) + "' has no variant named '" + e.text + "'");
                 return set(e, T.error_t());
             }
             err(e.span, "'" + e.left->text + "." + e.text + "' is not a value", "static methods are called with parentheses");
             return set(e, T.error_t());
         }
         TypeP t = expr(*e.left, nullptr);
-        P.member_sites.push_back({e.span, t});
+        member_site(e.span, t);
         if (is_error(t)) return set(e, t);
         if (t->kind == TK::Struct) {
             auto& st = P.structs[static_cast<std::size_t>(t->decl)];
             for (std::size_t i = 0; i < st.field_names.size(); ++i) {
                 if (st.field_names[i] == e.text) {
                     e.field_index = static_cast<int>(i);
-                    use(e.span, field_def[static_cast<std::size_t>(t->decl)][i]);
+                    use(e.span, field_def_of(t->decl, i));
                     return set(e, st.field_types[i]);
                 }
             }
-            if (st.methods.count(e.text)) {
+            if (methods_of(t).count(e.text)) {
                 err(e.span, "'" + e.text + "' is a method; call it with parentheses", "example: value." + e.text + "()");
                 return set(e, T.error_t());
             }
@@ -1597,6 +2495,7 @@ private:
         std::string help = member_hint(t, e.text);
         if (t->kind == TK::Optional) help = "the value may be null; unwrap it first with 'if let' or '?" "?'";
         if ((t->kind == TK::String || t->kind == TK::Array || t->kind == TK::Map) && e.text == "len") help = "use the method call: value.len()";
+        if (t->kind == TK::Param) help = "values of a type parameter have no fields; use methods from a trait bound";
         err(e.span, type_name(t) + " has no field named '" + e.text + "'", help);
         return set(e, T.error_t());
     }
@@ -1653,7 +2552,7 @@ private:
             TypeP v = expr(*e.args[i + 1], vt);
             if (!kt) {
                 kt = k;
-                if (!is_error(k) && !is_key_type(k)) { err(e.args[i]->span, "map keys must be Int, String, or Bool, not " + type_name(k)); kt = T.error_t(); }
+                if (!is_error(k) && !has_builtin(k, B_Key)) { err(e.args[i]->span, "map keys must be Int, String, or Bool, not " + type_name(k)); kt = T.error_t(); }
             } else require(*e.args[i], k, kt, "map key");
             if (!vt) vt = v; else require(*e.args[i + 1], v, vt, "map value");
         }
@@ -1661,40 +2560,74 @@ private:
         return set(e, T.map(kt, vt));
     }
 
-    TypeP struct_lit(Expr& e) {
-        auto it = struct_index.find(e.text);
-        if (it == struct_index.end()) {
-            err(e.span, enum_index.count(e.text) ? "'" + e.text + "' is an enum; construct a variant like " + e.text + ".Variant"
-                                                : "unknown struct '" + e.text + "'");
+    TypeP struct_lit(Expr& e, TypeP expected) {
+        TypeP ty = nullptr;
+        bool bare = true;
+        for (auto it = env_.rbegin(); it != env_.rend() && !ty; ++it) {
+            if (auto f = it->find(e.text); f != it->end()) { ty = f->second.first; bare = false; use(e.span, f->second.second); }
+        }
+        if (!ty) {
+            if (auto it = struct_index.find(e.text); it != struct_index.end()) {
+                ty = P.structs[static_cast<std::size_t>(it->second)].type;
+                use(e.span, struct_def_of(it->second));
+            }
+        }
+        if (!ty || ty->kind != TK::Struct) {
+            if (!is_error(ty))
+                err(e.span, ty ? "'" + e.text + "' is " + type_name(ty) + ", not a struct"
+                    : enum_index.count(e.text) ? "'" + e.text + "' is an enum; construct a variant like " + e.text + ".Variant"
+                                               : "unknown struct '" + e.text + "'");
             for (auto& a : e.args) expr(*a, nullptr);
             return set(e, T.error_t());
         }
-        auto& st = P.structs[static_cast<std::size_t>(it->second)];
-        e.type_id = it->second;
-        use(e.span, struct_def[static_cast<std::size_t>(it->second)]);
-        std::vector<bool> seen(st.field_names.size(), false);
+        std::vector<bool> evaluated(e.args.size(), false);
+        const int origin = origin_of(ty);
+        if (bare && origin >= 0) {
+            const std::vector<std::string> names = P.structs[static_cast<std::size_t>(origin)].field_names;
+            const std::vector<TypeP> types = P.structs[static_cast<std::size_t>(origin)].field_types;
+            std::vector<InferItem> items;
+            for (std::size_t i = 0; i < e.args.size(); ++i) {
+                const auto f = std::find(names.begin(), names.end(), e.field_names[i]);
+                if (f == names.end()) continue;
+                items.push_back({e.args[i].get(), types[static_cast<std::size_t>(f - names.begin())], "field '" + e.field_names[i] + "'"});
+                evaluated[i] = true;
+            }
+            Subst sb; bool ok = true;
+            ty = infer(items, ty, expected, gtypes_[{false, origin}].params, sb, e.span, "struct '" + e.text + "'", ok);
+            if (is_error(ty)) {
+                for (std::size_t i = 0; i < e.args.size(); ++i) if (!evaluated[i]) expr(*e.args[i], nullptr);
+                return set(e, T.error_t());
+            }
+        }
+        const int sid = ty->decl;
+        const std::vector<std::string> field_names = P.structs[static_cast<std::size_t>(sid)].field_names;
+        const std::vector<TypeP> field_types = P.structs[static_cast<std::size_t>(sid)].field_types;
+        const std::string sname = P.structs[static_cast<std::size_t>(sid)].name;
+        e.type_id = sid;
+        std::vector<bool> seen(field_names.size(), false);
         e.indices.clear();
         for (std::size_t i = 0; i < e.args.size(); ++i) {
             const auto& fname = e.field_names[i];
             int fi = -1;
-            for (std::size_t j = 0; j < st.field_names.size(); ++j) if (st.field_names[j] == fname) fi = static_cast<int>(j);
+            for (std::size_t j = 0; j < field_names.size(); ++j) if (field_names[j] == fname) fi = static_cast<int>(j);
             e.indices.push_back(fi);
             if (fi < 0) {
-                err(e.field_spans[i], "struct '" + st.name + "' has no field named '" + fname + "'");
-                expr(*e.args[i], nullptr);
+                err(e.field_spans[i], "struct '" + sname + "' has no field named '" + fname + "'");
+                if (!evaluated[i]) expr(*e.args[i], nullptr);
                 continue;
             }
-            use(e.field_spans[i], field_def[static_cast<std::size_t>(it->second)][static_cast<std::size_t>(fi)]);
+            use(e.field_spans[i], field_def_of(sid, static_cast<std::size_t>(fi)));
             if (seen[static_cast<std::size_t>(fi)]) err(e.field_spans[i], "field '" + fname + "' is specified more than once");
             seen[static_cast<std::size_t>(fi)] = true;
-            TypeP want = st.field_types[static_cast<std::size_t>(fi)];
+            if (evaluated[i]) continue;
+            TypeP want = field_types[static_cast<std::size_t>(fi)];
             TypeP got = expr(*e.args[i], want);
             require(*e.args[i], got, want, "field '" + fname + "'");
         }
         std::string missing;
-        for (std::size_t j = 0; j < seen.size(); ++j) if (!seen[j]) missing += (missing.empty() ? "" : ", ") + st.field_names[j];
-        if (!missing.empty()) err(e.span, "missing field(s) in '" + st.name + "' literal: " + missing, "every field must be initialized");
-        return set(e, st.type);
+        for (std::size_t j = 0; j < seen.size(); ++j) if (!seen[j]) missing += (missing.empty() ? "" : ", ") + field_names[j];
+        if (!missing.empty()) err(e.span, "missing field(s) in '" + sname + "' literal: " + missing, "every field must be initialized");
+        return set(e, ty);
     }
 
     TypeP lambda(Expr& e, TypeP expected) {
@@ -1702,10 +2635,11 @@ private:
         TypeP exp_fn = expected && expected->kind == TK::Fn ? expected : nullptr;
         FnInfo info;
         info.name = "<closure>"; info.qualified = "<closure>"; info.decl = &f; info.is_lambda = true;
+        info.is_template = abstract_ > 0;
         for (std::size_t i = 0; i < f.params.size(); ++i) {
             TypeP pt;
             if (f.params[i].type) pt = resolve_type(f.params[i].type.get());
-            else if (exp_fn && i < exp_fn->params.size()) pt = exp_fn->params[i];
+            else if (exp_fn && i < exp_fn->params.size() && !is_error(exp_fn->params[i])) pt = exp_fn->params[i];
             else { err(f.params[i].span, "cannot infer the type of parameter '" + f.params[i].name + "'", "annotate it: " + f.params[i].name + ": Int"); pt = T.error_t(); }
             info.params.push_back(pt);
         }
@@ -1788,7 +2722,9 @@ public:
             for (auto& i : m->impls) for (auto& f : i->methods) fix_block(f->body);
             for (auto& t : m->tests) fix_block(t->body);
             for (auto& s : m->statements) fix_stmt(*s);
+            for (auto& t : m->traits) for (auto& f : t->methods) if (f->has_body) fix_block(f->body);
         }
+        for (auto& d : P.generated_decls) fix_block(d->body);
     }
 
 private:
@@ -1875,15 +2811,15 @@ private:
                 return;
             case Pattern::Kind::Variant: {
                 if (t->kind != TK::Enum) { err(p.span, "variant pattern '" + p.name + "' cannot match a value of type " + type_name(t)); return; }
-                auto& en = P.enums[static_cast<std::size_t>(t->decl)];
-                if (!p.enum_name.empty() && p.enum_name != en.name) {
+                const EnumInfo& en = P.enums[static_cast<std::size_t>(t->decl)];
+                if (!p.enum_name.empty() && p.enum_name != en.base && !(p.enum_name == "Self" && !env_.empty() && env_.back().count("Self"))) {
                     err(p.span, "pattern names enum '" + p.enum_name + "' but the value is " + en.name); return;
                 }
                 for (std::size_t v = 0; v < en.variants.size(); ++v) {
                     if (en.variants[v].name != p.name) continue;
                     p.variant_index = static_cast<int>(v);
-                    use(p.span, variant_def[static_cast<std::size_t>(t->decl)][v]);
-                    auto& payload = en.variants[v].payload;
+                    use(p.span, variant_def_of(t->decl, v));
+                    const std::vector<TypeP> payload = en.variants[v].payload;
                     if (p.subpatterns.size() != payload.size()) {
                         err(p.span, "variant '" + p.name + "' has " + std::to_string(payload.size()) + " payload value(s), but the pattern has " +
                                         std::to_string(p.subpatterns.size()));
@@ -2056,10 +2992,14 @@ std::vector<MemberInfo> members_of(const Program& program, TypeP t) {
         case TK::Struct: {
             auto& st = program.structs[static_cast<std::size_t>(t->decl)];
             for (std::size_t i = 0; i < st.field_names.size(); ++i) out.push_back({st.field_names[i], type_name(st.field_types[i]), false});
-            add_methods(st.methods);
+            add_methods(program.structs[static_cast<std::size_t>(st.origin >= 0 ? st.origin : t->decl)].methods);
             break;
         }
-        case TK::Enum: add_methods(program.enums[static_cast<std::size_t>(t->decl)].methods); break;
+        case TK::Enum: {
+            const int o = program.enums[static_cast<std::size_t>(t->decl)].origin;
+            add_methods(program.enums[static_cast<std::size_t>(o >= 0 ? o : t->decl)].methods);
+            break;
+        }
         case TK::String: {
             static const std::vector<MemberInfo> m = {
                 {"len", "fn() -> Int", true}, {"contains", "fn(part: String) -> Bool", true},
@@ -2091,6 +3031,9 @@ std::vector<MemberInfo> members_of(const Program& program, TypeP t) {
             break;
         }
         default: break;
+    }
+    if (t->kind == TK::Int || t->kind == TK::Float || t->kind == TK::Bool || t->kind == TK::String) {
+        if (auto pm = program.primitive_methods.find(type_name(t)); pm != program.primitive_methods.end()) add_methods(pm->second);
     }
     return out;
 }

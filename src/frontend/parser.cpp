@@ -35,10 +35,12 @@ public:
         m->file = file_;
         while (!check(Tok::Eof)) {
             if (match(Tok::Semicolon)) continue;
+            const std::size_t before = pos_;
             try {
                 top_level(*m);
             } catch (const ParseError&) {
                 synchronize();
+                if (pos_ == before) ++pos_; // always make progress (e.g. a stray '}')
             }
         }
         return m;
@@ -95,6 +97,8 @@ private:
     void end_statement() {
         if (match(Tok::Semicolon)) return;
         if (check(Tok::RBrace) || check(Tok::Eof)) return;
+        // `>` closing generic arguments does not insert a semicolon at a line break
+        if (pos_ > 0 && previous().type == Tok::Gt && peek().newline_before) return;
         error(peek(), "expected ';' or a line break after statement");
     }
     void synchronize() {
@@ -104,7 +108,7 @@ private:
             if (t == Tok::LBrace) ++depth;
             if (t == Tok::RBrace) { if (depth == 0) return; --depth; ++pos_; if (depth == 0) return; continue; }
             if (t == Tok::Semicolon && depth == 0) { ++pos_; return; }
-            if (depth == 0 && (t == Tok::Fn || t == Tok::Struct || t == Tok::Enum || t == Tok::Impl ||
+            if (depth == 0 && (t == Tok::Fn || t == Tok::Struct || t == Tok::Enum || t == Tok::Impl || t == Tok::Trait ||
                                t == Tok::Let || t == Tok::Var || t == Tok::Const || t == Tok::Test) && pos_ > 0 &&
                 previous().type == Tok::Semicolon)
                 return;
@@ -138,6 +142,7 @@ private:
             case Tok::Struct: advance(); m.structs.push_back(struct_decl(doc)); return;
             case Tok::Enum: advance(); m.enums.push_back(enum_decl(doc)); return;
             case Tok::Impl: advance(); m.impls.push_back(impl_decl()); return;
+            case Tok::Trait: advance(); m.traits.push_back(trait_decl(doc)); return;
             case Tok::Const: {
                 advance();
                 auto c = std::make_unique<ConstDecl>();
@@ -165,16 +170,49 @@ private:
         m.statements.push_back(statement());
     }
 
-    std::unique_ptr<FnDecl> function(const std::string& doc, bool allow_self) {
+    std::unique_ptr<FnDecl> function(const std::string& doc, bool allow_self, bool signature_only = false) {
         auto f = std::make_unique<FnDecl>();
         f->span = previous().span;
         const Token& name = expect(Tok::Ident, "expected a function name after 'fn'");
         f->name = name.text; f->name_span = name.span; f->doc = doc;
+        if (check(Tok::Lt)) f->type_params = type_params();
         parameters(*f, allow_self);
         if (match(Tok::Arrow)) f->ret = type();
+        if (signature_only && !check(Tok::LBrace)) {
+            f->has_body = false;
+            end_statement();
+            skip_semicolons();
+            return f;
+        }
         f->body = block();
         skip_semicolons();
         return f;
+    }
+
+    // `<T, U: Ord + Show>`
+    std::vector<GenericParam> type_params() {
+        std::vector<GenericParam> out;
+        expect(Tok::Lt, "expected '<'");
+        if (!check(Tok::Gt)) {
+            do {
+                if (check(Tok::Gt)) break;
+                out.push_back(generic_param("expected a type parameter name"));
+            } while (match(Tok::Comma));
+        }
+        expect(Tok::Gt, "expected '>' after type parameters");
+        return out;
+    }
+    GenericParam generic_param(const char* what) {
+        GenericParam g;
+        const Token& name = expect(Tok::Ident, what);
+        g.name = name.text; g.span = name.span;
+        if (match(Tok::Colon)) {
+            do {
+                const Token& b = expect(Tok::Ident, "expected a trait name in the bound");
+                g.bounds.push_back(b.text); g.bound_spans.push_back(b.span);
+            } while (match(Tok::Plus));
+        }
+        return g;
     }
 
     void parameters(FnDecl& f, bool allow_self, bool is_lambda = false) {
@@ -207,6 +245,7 @@ private:
         auto s = std::make_unique<StructDecl>();
         const Token& name = expect(Tok::Ident, "expected a struct name after 'struct'");
         s->name = name.text; s->name_span = name.span; s->doc = doc;
+        if (check(Tok::Lt)) s->type_params = type_params();
         expect(Tok::LBrace, "expected '{' after struct name");
         skip_semicolons();
         while (!check(Tok::RBrace) && !check(Tok::Eof)) {
@@ -217,7 +256,8 @@ private:
             expect(Tok::Colon, "expected ':' after field name");
             f.type = type();
             s->fields.push_back(std::move(f));
-            if (!match(Tok::Comma) && !match(Tok::Semicolon)) break;
+            const bool generic_end = previous().type == Tok::Gt && peek().newline_before && !check(Tok::RBrace);
+            if (!match(Tok::Comma) && !match(Tok::Semicolon) && !generic_end) break;
             skip_semicolons();
         }
         skip_semicolons();
@@ -230,6 +270,7 @@ private:
         auto e = std::make_unique<EnumDecl>();
         const Token& name = expect(Tok::Ident, "expected an enum name after 'enum'");
         e->name = name.text; e->name_span = name.span; e->doc = doc;
+        if (check(Tok::Lt)) e->type_params = type_params();
         expect(Tok::LBrace, "expected '{' after enum name");
         skip_semicolons();
         while (!check(Tok::RBrace) && !check(Tok::Eof)) {
@@ -257,6 +298,18 @@ private:
         auto d = std::make_unique<ImplDecl>();
         const Token& name = expect(Tok::Ident, "expected a type name after 'impl'");
         d->type_name = name.text; d->name_span = name.span;
+        if (match(Tok::For)) {
+            d->trait_name = d->type_name; d->trait_span = d->name_span;
+            const Token& target = expect(Tok::Ident, "expected a type name after 'for'");
+            d->type_name = target.text; d->name_span = target.span;
+        }
+        if (check(Tok::Lt))
+            error(peek(), "type parameters of the implemented type are in scope automatically",
+                  "write 'impl " + d->type_name + " { ... }' and use the struct's parameter names inside");
+        if (match(Tok::Where)) {
+            do { d->where_clauses.push_back(generic_param("expected a type parameter name in the 'where' clause")); }
+            while (match(Tok::Comma));
+        }
         expect(Tok::LBrace, "expected '{' after impl type name");
         skip_semicolons();
         while (!check(Tok::RBrace) && !check(Tok::Eof)) {
@@ -266,6 +319,23 @@ private:
             skip_semicolons();
         }
         expect(Tok::RBrace, "expected '}' after impl block");
+        skip_semicolons();
+        return d;
+    }
+
+    std::unique_ptr<TraitDecl> trait_decl(const std::string& doc) {
+        auto d = std::make_unique<TraitDecl>();
+        const Token& name = expect(Tok::Ident, "expected a trait name after 'trait'");
+        d->name = name.text; d->name_span = name.span; d->doc = doc;
+        expect(Tok::LBrace, "expected '{' after trait name");
+        skip_semicolons();
+        while (!check(Tok::RBrace) && !check(Tok::Eof)) {
+            const std::string mdoc = docs_[pos_];
+            expect(Tok::Fn, "expected 'fn' inside a trait");
+            d->methods.push_back(function(mdoc, true, true));
+            skip_semicolons();
+        }
+        expect(Tok::RBrace, "expected '}' after trait body");
         skip_semicolons();
         return d;
     }
@@ -303,6 +373,11 @@ private:
             const Token& name = expect(Tok::Ident, "expected a type");
             t->name = name.text;
             t->span = name.span;
+            if (match(Tok::Lt)) {
+                do { t->args.push_back(type()); } while (match(Tok::Comma));
+                const Token& close = expect(Tok::Gt, "expected '>' to close the type arguments");
+                t->span = span_from(name.span, close.span);
+            }
         }
         while (check(Tok::Question)) {
             const Token& q = advance();

@@ -421,6 +421,8 @@ private:
             case SymKind::Const: return "constant";
             case SymKind::Local: return "variable";
             case SymKind::Param: return "parameter";
+            case SymKind::Trait: return "trait";
+            case SymKind::TypeParam: return "type parameter";
         }
         return "symbol";
     }
@@ -518,6 +520,8 @@ private:
             case SymKind::Field: return 5;
             case SymKind::Const: return 21;
             case SymKind::Local: case SymKind::Param: return 6;
+            case SymKind::Trait: return 8;
+            case SymKind::TypeParam: return 25;
         }
         return 1;
     }
@@ -576,7 +580,7 @@ private:
             const std::string type_name = doc.text.substr(b, e - b);
             for (std::size_t i = 0; i < P.defs.size(); ++i) {
                 const SymbolDef& d = P.defs[i];
-                if (d.name != type_name || (d.kind != SymKind::Struct && d.kind != SymKind::Enum)) continue;
+                if (d.name != type_name || (d.kind != SymKind::Struct && d.kind != SymKind::Enum && d.kind != SymKind::Trait)) continue;
                 for (auto& m : P.defs)
                     if (m.owner == static_cast<int>(i) && (m.kind == SymKind::Variant || m.kind == SymKind::Method))
                         items.push(item(m.name, completion_kind(m.kind), m.detail, m.doc));
@@ -604,7 +608,7 @@ private:
                 if (after_decl && before_end) add(item(d.name, 6, d.detail));
             }
             for (auto& d : P.defs) {
-                if (d.kind == SymKind::Function || d.kind == SymKind::Struct || d.kind == SymKind::Enum || d.kind == SymKind::Const)
+                if (d.kind == SymKind::Function || d.kind == SymKind::Struct || d.kind == SymKind::Enum || d.kind == SymKind::Const || d.kind == SymKind::Trait)
                     add(item(d.name, completion_kind(d.kind), d.detail, d.doc));
             }
         }
@@ -799,6 +803,8 @@ private:
             case SymKind::Variant: return 22;
             case SymKind::Field: return 8;
             case SymKind::Const: return 14;
+            case SymKind::Trait: return 11;
+            case SymKind::TypeParam: return 26;
             default: return 13;
         }
     }

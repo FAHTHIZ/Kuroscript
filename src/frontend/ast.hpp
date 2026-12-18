@@ -20,8 +20,17 @@ struct TypeExpr {
     enum class Kind { Named, Array, Map, Fn, Optional };
     Kind kind = Kind::Named;
     std::string name;
-    std::vector<TypeExprP> args;  // Array: [elem]; Map: [key, value]; Fn: params..., ret; Optional: [inner]
+    std::vector<TypeExprP> args;  // Array: [elem]; Map: [key, value]; Fn: params..., ret; Optional: [inner];
+                                  // Named: generic type arguments (Box<Int>)
     Span span;
+};
+
+// A generic type parameter with its trait bounds: `T: Ord + Show`. Also used for `where` clauses.
+struct GenericParam {
+    std::string name;
+    Span span;
+    std::vector<std::string> bounds;
+    std::vector<Span> bound_spans;
 };
 
 struct Expr;
@@ -130,11 +139,13 @@ struct Stmt {
 struct FnDecl {
     std::string name;
     Span name_span;
+    std::vector<GenericParam> type_params;
     std::vector<Param> params;
     TypeExprP ret;
     Block body;
     bool has_self = false;
     bool self_mutable = false;
+    bool has_body = true;          // false for required trait method signatures
     std::string doc;
     Span span;
     // semantic annotations
@@ -145,10 +156,24 @@ struct FnDecl {
 };
 
 struct FieldDecl { std::string name; TypeExprP type; Span span; std::string doc; };
-struct StructDecl { std::string name; Span name_span; std::vector<FieldDecl> fields; std::string doc; int index = -1; };
+struct StructDecl {
+    std::string name; Span name_span; std::vector<GenericParam> type_params; std::vector<FieldDecl> fields; std::string doc;
+    int index = -1;
+};
 struct VariantDecl { std::string name; std::vector<TypeExprP> payload; Span span; std::string doc; };
-struct EnumDecl { std::string name; Span name_span; std::vector<VariantDecl> variants; std::string doc; int index = -1; };
-struct ImplDecl { std::string type_name; Span name_span; std::vector<std::unique_ptr<FnDecl>> methods; };
+struct EnumDecl {
+    std::string name; Span name_span; std::vector<GenericParam> type_params; std::vector<VariantDecl> variants; std::string doc;
+    int index = -1;
+};
+// `impl Type { ... }` or `impl Trait for Type where T: Bound { ... }`.
+struct ImplDecl {
+    std::string type_name; Span name_span;
+    std::string trait_name; Span trait_span;   // empty for inherent impls
+    std::vector<GenericParam> where_clauses;
+    std::vector<std::unique_ptr<FnDecl>> methods;
+};
+// `trait Name { fn required(self) -> T; fn provided(self) -> T { ... } }`
+struct TraitDecl { std::string name; Span name_span; std::vector<std::unique_ptr<FnDecl>> methods; std::string doc; int index = -1; };
 struct ConstDecl { std::string name; Span name_span; TypeExprP type; ExprP value; std::string doc; int index = -1; };
 struct TestDecl { std::string name; Span span; Block body; int index = -1; int num_slots = 0; };
 struct ImportDecl { std::string path; Span span; };
@@ -160,9 +185,19 @@ struct Module {
     std::vector<std::unique_ptr<StructDecl>> structs;
     std::vector<std::unique_ptr<EnumDecl>> enums;
     std::vector<std::unique_ptr<ImplDecl>> impls;
+    std::vector<std::unique_ptr<TraitDecl>> traits;
     std::vector<std::unique_ptr<ConstDecl>> consts;
     std::vector<std::unique_ptr<TestDecl>> tests;
     std::vector<StmtP> statements; // top-level script statements (root module only)
 };
+
+// Deep copies used to instantiate generic declarations (semantic annotations are copied too;
+// clone declarations before checking them).
+TypeExprP clone_type(const TypeExpr& t);
+ExprP clone_expr(const Expr& e);
+StmtP clone_stmt(const Stmt& s);
+Block clone_block(const Block& b);
+PatternP clone_pattern(const Pattern& p);
+std::unique_ptr<FnDecl> clone_fn(const FnDecl& f);
 
 } // namespace kuro

@@ -23,6 +23,12 @@ public:
         f.arity = static_cast<std::int32_t>(info.params.size()) + (info.has_self ? 1 : 0);
         f.self_mut = info.self_mut;
         f.file = info.decl->span.file;
+        if (info.is_template) {
+            // Generic templates are never called; only their instances are lowered.
+            begin(f, std::max<std::int32_t>(f.arity, info.decl->num_slots));
+            finish();
+            return;
+        }
         for (auto& cap : info.decl->captures) f.capture_slots.push_back(cap.inner_slot);
         begin(f, info.decl->num_slots);
         block(info.decl->body);
@@ -602,11 +608,11 @@ bc::Module generate_bytecode(Program& program, const std::vector<std::string>& f
     m.files = files;
     if (m.files.empty()) m.files.push_back("<input>");
     for (auto& s : program.structs) {
-        bc::TypeInfo t; t.name = s.name; t.fields = s.field_names;
+        bc::TypeInfo t; t.name = s.base.empty() ? s.name : s.base; t.fields = s.field_names;
         m.types.push_back(std::move(t));
     }
     for (auto& e : program.enums) {
-        bc::TypeInfo t; t.name = e.name; t.is_enum = true;
+        bc::TypeInfo t; t.name = e.base.empty() ? e.name : e.base; t.is_enum = true;
         for (auto& v : e.variants) { t.variants.push_back(v.name); t.payload_counts.push_back(static_cast<std::int32_t>(v.payload.size())); }
         m.types.push_back(std::move(t));
     }

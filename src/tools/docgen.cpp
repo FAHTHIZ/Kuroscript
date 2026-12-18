@@ -188,7 +188,7 @@ std::vector<DocPage> generate_docs(const Compilation& c) {
         for (std::size_t i = 0; i < P.defs.size(); ++i) {
             const SymbolDef& d = P.defs[i];
             if (d.span.file != fid || is_private(d)) continue;
-            if (d.kind == SymKind::Struct || d.kind == SymKind::Enum) types.push_back(static_cast<int>(i));
+            if (d.kind == SymKind::Struct || d.kind == SymKind::Enum || d.kind == SymKind::Trait) types.push_back(static_cast<int>(i));
             else if (d.kind == SymKind::Function) fns.push_back(static_cast<int>(i));
             else if (d.kind == SymKind::Const) consts.push_back(static_cast<int>(i));
         }

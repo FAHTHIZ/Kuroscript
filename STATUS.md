@@ -26,6 +26,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | REPL `kuro repl`: expressions print their value, declarations and bindings persist, errors (type or runtime) discard only the failing entry, multi-line input while brackets are open, `:type`, `:load`, `:show`, `:reset`; replays recorded `input()`/`write_file()` results instead of repeating them | `src/tools/repl.*`, `ReplayLog` in `src/runtime/vm.*` | `tests/test_cli.py` |
 | `kuro doctor`: platform, VM smoke test, C++ compiler discovery (`KURO_CXX`, `c++`, `g++`, `clang++`) with a native build-and-run smoke test, `kuro.toml` validity and entry type check; exit status 1 only for real problems | `src/driver/doctor.*` | `tests/test_cli.py` |
 | `kuro doc --html`: self-contained HTML pages (light/dark styles, anchors matching the Markdown table of contents) plus `index.html` | `src/tools/docgen.*` | `tests/test_cli.py` |
+| Generics and traits: generic functions, structs, enums and methods with inference from arguments and the expected type; definition-checked bodies (type parameters are opaque and need bounds); built-in traits `Eq`, `Ord`, `Num`, `Key`, `Show`; user traits with required/provided/static methods and `Self`; `impl Trait for Type` (also for `Int`/`Float`/`Bool`/`String`); conditional `impl ... where T: Bound`; monomorphized before lowering, so both backends see only concrete code. Design: [docs/generics.md](docs/generics.md) | `src/sema/checker.cpp`, `src/sema/types.*`, `src/frontend/parser.cpp`, `src/frontend/ast_clone.cpp` | `tests/conformance/generics.kuro` (VM and native), front-end unit tests, `tests/test_cli.py`, `tests/test_lsp.py` |
 | Language server `kuro lsp` (LSP 3.17 over stdio, incremental sync): diagnostics, hover with types and `///` docs, go-to-definition, references, rename (+ prepareRename), completion from the checker's scopes (locals in scope, members of the receiver's real type, builtins, auto-import of declarations in sibling files), signature help, document symbols, formatting, quick fixes (rename unused to `_x`, `let`→`var`, add import, did-you-mean) | `src/tools/lsp.*`, `src/support/json.*` | CTest `language_server` (`tests/test_lsp.py`, also run under ASan) |
 
 ## In progress
@@ -34,7 +35,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 
 ## Planned (not implemented yet)
 
-Generics, traits, async/await, structured concurrency, FFI, reflection, package manager and registry,
+Explicit generic call arguments (`f<Int>(x)`), trait objects (`dyn`), supertraits, operator overloading, async/await, structured concurrency, FFI, reflection, package manager and registry,
 debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 
 ## Known limitations
@@ -43,6 +44,10 @@ debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 - Recursive enums and structs must hold themselves through an array or map (`Add([Expr])`), because values are stored inline. A boxed indirection type is planned.
 - In the native backend, a compound assignment such as `a[i] += f()` re-reads `a[i]` after evaluating `f()`; the VM reads it before. Results differ only if `f()` mutates `a`, which the language currently allows only through mutating method calls.
 - Language server: while a file has parse errors, semantic features use the last version of it that parsed; references and rename only see files in the edited file's import closure (there is no workspace index yet).
+- Generics: no explicit type arguments at calls, generic functions cannot be used as values, no
+  trait objects, supertraits, associated types or generic trait methods; `or`/`and` are keywords
+  and cannot be method names. Methods added to primitive types by trait impls are not listed in
+  `kuro doc` output. Monomorphization duplicates code per instance (see `docs/generics.md`).
 - Native enums store every variant's payload side by side (no union), trading memory for simplicity.
 
 - Deeply nested values are destroyed and printed recursively; extremely deep structures can exhaust the native stack.

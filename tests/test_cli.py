@@ -215,6 +215,32 @@ def main() -> int:
         require("unknown name 'twice'" in loaded.stderr and "unknown command ':bogus'" in loaded.stderr,
                 f"repl :reset did not forget declarations: {loaded.stderr}")
 
+    # Generics and traits: definition-checked bodies and precise diagnostics.
+    generic_errors = [
+        ("fn f<T>(x: T) -> T {\n    return x + x\n}\nfn main() {\n}\n", "add a bound: T: Num"),
+        ("fn f<T: Ord>(x: T) -> T {\n    return x\n}\nfn main() {\n    let g = fn(a: Int) => a\n    f(g)\n}\n",
+         "'f' requires T: Ord, but fn(Int) -> Int does not implement 'Ord'"),
+        ("fn f<T>() -> [T] {\n    return []\n}\nfn main() {\n    f()\n}\n", "cannot infer type parameter 'T' of 'f'"),
+        ("trait A {\n    fn a(self) -> Int\n}\nstruct S {\n    x: Int\n}\nimpl A for S {\n}\nfn main() {\n}\n",
+         "'S' does not implement 'a', required by trait 'A'"),
+        ("trait A {\n    fn a(self) -> Int\n}\nstruct S {\n    x: Int\n}\nimpl A for S {\n    fn a(self) -> String {\n        return \"\"\n    }\n}\nfn main() {\n}\n",
+         "method 'a' does not match its declaration in trait 'A'"),
+        ("fn f<T>(x: T) -> Int {\n    return f([x])\n}\nfn main() {\n    print(f(1))\n}\n", "generic instantiation is too deep"),
+        ("fn f<T>(x: T) -> T {\n    return x\n}\nfn main() {\n    let g = f\n    print(g(1))\n}\n", "cannot be used as a value yet"),
+        ("trait A {\n    fn a(self) -> Int\n}\nfn f<T>(x: T) -> Int {\n    return x.a()\n}\nfn main() {\n}\n", "add a bound: T: A"),
+        ("enum M<T> {\n    J(T)\n    N\n}\nfn main() {\n    let m = M.N\n    print(m)\n}\n", "cannot infer the type arguments of 'M.N'"),
+        ("impl Eq for Int {\n}\nfn main() {\n}\n", "'Eq' is a built-in trait"),
+        ("struct B<T> {\n    v: T\n}\nfn main() {\n    let b: B<Int, Int> = B { v: 1 }\n    print(b)\n}\n", "expects 1 type argument, found 2"),
+        ("struct P {\n    x: Int\n}\nimpl P {\n    fn or(self) {\n    }\n}\nfn main() {\n}\n", "expected a function name"),
+    ]
+    with tempfile.TemporaryDirectory(prefix="kuro-generics-") as directory:
+        source = pathlib.Path(directory) / "generic.kuro"
+        for text, message in generic_errors:
+            source.write_text(text, encoding="utf-8")
+            result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)
+            require(result.returncode != 0 and message in result.stderr,
+                    f"expected diagnostic {message!r}, got: {result.stderr}")
+
     version = run("version")
     require(version.returncode == 0 and "KuroScript" in version.stdout, "version command failed")
     print("All KuroScript integration tests passed.")

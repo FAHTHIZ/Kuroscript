@@ -65,6 +65,14 @@ kuro toolchain
 7. **Lowering/optimization:** control-flow graph, SSA-like representation, constant folding, dead-code elimination, bounds-check strategy, and validation.
 8. **Backends:** bytecode first; native and WebAssembly later. Backends must share conformance tests.
 
+## Generics pipeline (implemented)
+
+Generic declarations are checked once with opaque type parameters (`TK::Param`) against their
+bounds. Each use with concrete type arguments creates an instance: struct and enum instances get
+substituted field and payload types, function instances are AST copies (`src/frontend/ast_clone.cpp`)
+checked again with concrete types. Templates are never lowered; codegen and the C++ emitter only
+see instances. Details and rationale: [generics.md](generics.md).
+
 ## VM requirements
 
 The VM needs a verifier, well-defined call frames, stack limits, instruction budgets for embedding, integration with the final memory model, stack traces, and a stable host-function interface. The prototype does not yet implement these production features.
