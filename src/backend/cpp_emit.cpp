@@ -310,7 +310,8 @@ private:
         for (std::size_t k = 0; k < f.params.size(); ++k) {
             if (!first) s += ", ";
             first = false;
-            s += param_type(f.params[k]) + " " + var(f.decl->params[k].slot, f.decl->params[k].name);
+            const std::string pt = f.decl->params[k].is_var ? ctype(f.params[k]) + "&" : param_type(f.params[k]);
+            s += pt + " " + var(f.decl->params[k].slot, f.decl->params[k].name);
         }
         return s + ")";
     }
@@ -541,7 +542,7 @@ private:
 
     // ---------------------------------------------------------------- expressions
     static bool has_mutation(const Expr& e) {
-        if (e.place_mutating) return true;
+        if (e.place_mutating || e.by_ref) return true;
         if (e.left && has_mutation(*e.left)) return true;
         if (e.right && has_mutation(*e.right)) return true;
         for (auto& a : e.args) if (a && has_mutation(*a)) return true;
@@ -737,6 +738,7 @@ private:
             return builtin(static_cast<Builtin>(e.ref_id), v, as, e.type);
         }
         if (e.ref == RefKind::Function) {
+            if (has_refs(e)) return call_with_places(e, nullptr, false);
             auto v = operands(as);
             at(e.span);
             std::string s = fn_name(e.ref_id) + "(";
@@ -752,9 +754,68 @@ private:
         return tmp(e.type, s + ")");
     }
 
+    static bool has_refs(const Expr& e) {
+        for (auto& a : e.args) if (a->by_ref) return true;
+        return false;
+    }
+    // Calls with `&place` arguments: the receiver, the arguments and the places' index keys are
+    // evaluated left to right into temporaries, then references to the places are bound in the
+    // same order (so bounds failures match the VM), then the function is called. The checker
+    // guarantees that the places do not overlap.
+    Val call_with_places(Expr& e, Expr* receiver, bool receiver_place) {
+        std::vector<std::string> codes;
+        Place rp;
+        bool have_rp = false;
+        if (receiver) {
+            if (receiver_place) { build_place(*receiver, rp); have_rp = true; }
+            else {
+                Val r = expr(*receiver);
+                if (!r.temp) r = tmp(receiver->type, r.code);
+                codes.push_back(r.code);
+            }
+        }
+        std::vector<Place> places;
+        std::vector<int> which; // per argument: index into places, or -1
+        std::vector<Val> vals;
+        for (auto& a : e.args) {
+            if (a->by_ref) {
+                places.emplace_back();
+                build_place(*a, places.back());
+                which.push_back(static_cast<int>(places.size() - 1));
+                vals.emplace_back();
+                continue;
+            }
+            Val x = expr(*a);
+            if (!x.temp) x = tmp(a->type, x.code);
+            which.push_back(-1);
+            vals.push_back(std::move(x));
+        }
+        at(e.span);
+        sync();
+        if (have_rp) {
+            const std::string r = fresh();
+            w("auto& " + r + " = " + lvalue(rp) + ";");
+            codes.push_back(r);
+        }
+        std::vector<std::string> refs;
+        for (auto& pl : places) {
+            const std::string r = fresh();
+            w("auto& " + r + " = " + lvalue(pl) + ";");
+            refs.push_back(r);
+        }
+        for (std::size_t i = 0; i < e.args.size(); ++i)
+            codes.push_back(which[i] >= 0 ? refs[static_cast<std::size_t>(which[i])] : mv(vals[i]));
+        std::string s = fn_name(e.ref_id) + "(";
+        for (std::size_t i = 0; i < codes.size(); ++i) { if (i) s += ", "; s += codes[i]; }
+        return tmp(e.type, s + ")");
+    }
+
     Val method_call(Expr& e) {
         std::vector<Expr*> as;
         for (auto& a : e.args) as.push_back(a.get());
+        if (e.left->ref == RefKind::Type && e.ref != RefKind::Builtin && has_refs(e)) return call_with_places(e, nullptr, false);
+        if (e.ref == RefKind::Function && e.left->ref != RefKind::Type && has_refs(e))
+            return call_with_places(e, e.left.get(), e.place_mutating);
         if (e.left->ref == RefKind::Type) {
             auto v = operands(as);
             at(e.span);

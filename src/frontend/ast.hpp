@@ -73,6 +73,7 @@ struct Param {
     TypeExprP type;
     Span span;
     int slot = -1;
+    bool is_var = false; // `var name: T`: the caller passes `&place` and sees the changes
 };
 
 struct FnDecl;
@@ -108,6 +109,8 @@ struct Expr {
     int variant = -1;             // enum variant
     int field_index = -1;
     bool place_mutating = false;  // method call mutates its receiver in place
+    bool by_ref = false;          // call argument written `&place` (for a `var` parameter)
+    Span ref_span;                // span of the `&`
     int temp_slot = -1;           // scratch slot reserved by the checker
 };
 

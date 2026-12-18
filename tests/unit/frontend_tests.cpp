@@ -109,6 +109,11 @@ print(twice(Sq { s: 2.0 }))
      {"'S' does not implement 'a', required by trait 'A'"}, false},
     {"type argument count", "struct B<T> { v: T }\nlet b: B<Int, Int> = B { v: 1 }\n", {"expects 1 type argument, found 2"}, false},
     {"type parameter scoping", "fn f<T>(x: T) -> T { return x }\nlet y: T = 1\n", {"unknown type 'T'"}, false},
+    {"var parameter call", "fn bump(var n: Int) { n += 1 }\nvar n = 1\nbump(&n)\nprint(n)\n", {}, true},
+    {"var parameter needs &", "fn bump(var n: Int) { n += 1 }\nvar n = 1\nbump(n)\n", {"must be a place written with '&'"}, false},
+    {"exclusivity", "fn two(var a: Int, var b: Int) {}\nvar n = 1\ntwo(&n, &n)\n", {"overlapping mutable accesses"}, false},
+    {"recovery restores struct literals", "struct P { x: Int }\nwhile let a = 1 {}\nlet p = P { x: 1 }\n",
+     {"expected an expression (found 'let')"}, false},
 };
 
 } // namespace

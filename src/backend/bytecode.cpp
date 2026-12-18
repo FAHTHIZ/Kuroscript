@@ -125,6 +125,8 @@ std::vector<std::uint8_t> serialize(const Module& m) {
         w.i32(f.file);
         w.u32(static_cast<std::uint32_t>(f.capture_slots.size()));
         for (auto s : f.capture_slots) w.i32(s);
+        w.u32(static_cast<std::uint32_t>(f.var_slots.size()));
+        for (auto s : f.var_slots) w.i32(s);
         w.u32(static_cast<std::uint32_t>(f.code.size()));
         for (std::size_t i = 0; i < f.code.size(); ++i) {
             const Instr& in = f.code[i];
@@ -199,6 +201,10 @@ bool deserialize(const std::vector<std::uint8_t>& data, Module& m, std::string& 
         f.file = r.i32();
         const std::size_t nc = r.count(1u << 16, 4, "capture");
         for (std::size_t j = 0; j < nc && r.ok; ++j) f.capture_slots.push_back(r.i32());
+        if (version >= 4) {
+            const std::size_t nv = r.count(1u << 16, 4, "var parameter");
+            for (std::size_t j = 0; j < nv && r.ok; ++j) f.var_slots.push_back(r.i32());
+        }
         const std::size_t ncode = r.count(kMaxCode, 5, "instruction");
         f.code.reserve(ncode);
         f.lines.reserve(ncode);
@@ -257,6 +263,12 @@ bool verify(Module& m, std::string& error) {
         if (f.num_locals < 0 || f.num_locals > kMaxLocals) return fail(&f, 0, "invalid local count");
         if (f.arity < 0 || f.arity > f.num_locals) return fail(&f, 0, "arity exceeds local count");
         if (f.self_mut && f.arity < 1) return fail(&f, 0, "mutating method without self");
+        for (std::size_t j = 0; j < f.var_slots.size(); ++j) {
+            const std::int32_t s = f.var_slots[j];
+            if (s < (f.self_mut ? 1 : 0) || s >= f.arity || (j > 0 && s <= f.var_slots[j - 1]))
+                return fail(&f, 0, "invalid var parameter slot");
+        }
+        if (!f.var_slots.empty() && !f.capture_slots.empty()) return fail(&f, 0, "closure with var parameters");
         if (f.file < 0 || f.file >= static_cast<std::int32_t>(m.files.size())) return fail(&f, 0, "invalid file index");
         for (auto s : f.capture_slots)
             if (s < 0 || s >= f.num_locals) return fail(&f, 0, "capture slot out of range");
@@ -329,7 +341,7 @@ bool verify(Module& m, std::string& error) {
                     const Function& callee = m.functions[static_cast<std::size_t>(in.a)];
                     if (in.b != callee.arity) return fail(&f, pc, "argument count does not match '" + callee.name + "'");
                     if (!callee.capture_slots.empty()) return fail(&f, pc, "direct call to a closure body");
-                    pop = in.b; push = callee.self_mut ? 2 : 1; break;
+                    pop = in.b; push = 1 + (callee.self_mut ? 1 : 0) + static_cast<std::int32_t>(callee.var_slots.size()); break;
                 }
                 case Op::CallValue:
                     if (in.a < 0 || in.a > 255) return fail(&f, pc, "invalid argument count");
@@ -366,7 +378,7 @@ bool verify(Module& m, std::string& error) {
                     if (in.a < 0 || in.a >= nfn) return fail(&f, pc, "function index out of range");
                     const Function& callee = m.functions[static_cast<std::size_t>(in.a)];
                     if (in.b != static_cast<std::int32_t>(callee.capture_slots.size())) return fail(&f, pc, "capture count mismatch");
-                    if (callee.self_mut) return fail(&f, pc, "mutating method used as a value");
+                    if (callee.self_mut || !callee.var_slots.empty()) return fail(&f, pc, "mutating function used as a value");
                     pop = in.b; push = 1; break;
                 }
                 case Op::PlaceGet: case Op::PlaceTake:
@@ -422,6 +434,10 @@ void disassemble(const Module& m, std::ostream& out) {
         const Function& f = m.functions[fi];
         out << "\nfn #" << fi << " " << f.name << " (arity " << f.arity << ", locals " << f.num_locals;
         if (f.self_mut) out << ", mutating";
+        if (!f.var_slots.empty()) {
+            out << ", var";
+            for (auto s : f.var_slots) out << " " << s;
+        }
         if (!f.capture_slots.empty()) out << ", captures " << f.capture_slots.size();
         out << ")" << (static_cast<std::int32_t>(fi) == m.entry ? "  ; entry" : "") << "\n";
         std::int32_t last_line = -1;

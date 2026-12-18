@@ -1,0 +1,18 @@
+fn bump(var n: Int) {
+    n += 1
+}
+
+fn bump_both(var a: Int, var b: Int) {
+    a += 1
+    b += 1
+}
+
+fn main() {
+    var xs = [1, 2]
+    var ys = [3]
+    bump(&xs[1])
+    print(xs)
+    // bounds are checked when the access begins, in argument order: xs[5] fails first
+    bump_both(&xs[5], &ys[9])
+    print("unreachable")
+}
