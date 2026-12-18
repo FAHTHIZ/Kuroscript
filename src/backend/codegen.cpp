@@ -398,6 +398,30 @@ private:
                 patch(j);
                 return;
             }
+            case Expr::Kind::Try: {
+                // Evaluate once into a temp; on Err / null return early, otherwise unwrap.
+                expr(*e.left);
+                const std::int32_t t = temp();
+                emit(Op::Store, t);
+                emit(Op::Load, t);
+                std::size_t j = 0;
+                if (e.variant < 0) {
+                    emit(Op::IsNull);
+                    j = emit(Op::JumpIfFalse);
+                    emit(Op::Null);
+                } else {
+                    emit(Op::EnumTag); emit(Op::Int, e.variant); emit(Op::Eq);
+                    j = emit(Op::JumpIfFalse);
+                    emit(Op::Load, t);
+                    emit(Op::EnumField, 0);
+                    emit(Op::MakeEnum, static_cast<std::int32_t>(enum_type_index(e.type_id)), e.variant, 1);
+                }
+                emit(Op::Return);
+                patch(j);
+                emit(Op::Load, t);
+                if (e.variant >= 0) emit(Op::EnumField, 0);
+                return;
+            }
             case Expr::Kind::Call: return call(e);
             case Expr::Kind::MethodCall: return method_call(e);
             case Expr::Kind::EnumCase:

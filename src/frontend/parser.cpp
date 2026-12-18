@@ -699,6 +699,11 @@ private:
                 no_struct_literal_ = saved;
                 expect(Tok::RBracket, "expected ']' after index");
                 e = std::move(idx);
+            } else if (check(Tok::Question)) {
+                const Token& q = advance();
+                auto t = make(Expr::Kind::Try, q.span);
+                t->left = std::move(e);
+                e = std::move(t);
             } else {
                 return e;
             }
@@ -910,9 +915,11 @@ private:
                 arm.expr = expression();
             }
             e->arms.push_back(std::move(arm));
+            const bool line_break = check(Tok::Semicolon);
             skip_implicit_semicolons();
-            if (!match(Tok::Comma) && !match(Tok::Semicolon) && !check(Tok::RBrace))
+            if (!line_break && !match(Tok::Comma) && !match(Tok::Semicolon) && !check(Tok::RBrace))
                 error(peek(), "expected ',' or a line break between match arms");
+            if (line_break) match(Tok::Comma);
             skip_semicolons();
         }
         no_struct_literal_ = saved;

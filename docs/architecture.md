@@ -73,6 +73,16 @@ substituted field and payload types, function instances are AST copies (`src/fro
 checked again with concrete types. Templates are never lowered; codegen and the C++ emitter only
 see instances. Details and rationale: [generics.md](generics.md).
 
+## Prelude (implemented)
+
+`compile_source` (`src/driver/pipeline.cpp`) parses the root file and its imports breadth-first,
+then appends the prelude (`src/prelude/*.kuro`, embedded into `kuro_core` by
+`cmake/embed.cmake`) as the last module, under the virtual path `<prelude>/prelude.kuro`. Every
+tool (run, build, check, LSP, REPL, doc, doctor) goes through `compile_source`, so they all see
+the same declarations. Stack traces name prelude frames by that path. `is_builtin_source()` lets
+tools skip it: `kuro doc` does not document it, and the language server does not navigate into it
+or rename it. The prelude currently defines `Result<T, E>` (see [error-handling.md](error-handling.md)).
+
 ## VM requirements
 
 The VM needs a verifier, well-defined call frames, stack limits, instruction budgets for embedding, integration with the final memory model, stack traces, and a stable host-function interface. The prototype does not yet implement these production features.

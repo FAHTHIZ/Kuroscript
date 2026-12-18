@@ -1,0 +1,90 @@
+// Result<T, E>, the '?' operator on Results and optionals, and the prelude methods.
+fn parse_digit(c: String) -> Result<Int, String> {
+    var i = 0
+    for d in "0123456789".chars() {
+        if d == c { return Ok(i) }
+        i += 1
+    }
+    return Err("not a digit: '{c}'")
+}
+
+fn parse_number(s: String) -> Result<Int, String> {
+    if s.len() == 0 { return Err("empty input") }
+    var n = 0
+    for c in s.chars() {
+        n = n * 10 + parse_digit(c)?
+    }
+    return Ok(n)
+}
+
+fn add(a: String, b: String) -> Result<Int, String> {
+    return Ok(parse_number(a)? + parse_number(b)?)
+}
+
+fn first_even(xs: [Int]) -> Int? {
+    for x in xs {
+        if x % 2 == 0 { return x }
+    }
+    return null
+}
+
+fn half_of_first_even(xs: [Int]) -> Int? {
+    return first_even(xs)? / 2
+}
+
+print(add("12", "30"))
+print(add("12", "3x"))
+print(add("", "1"))
+print(half_of_first_even([1, 3, 8]))
+print(half_of_first_even([1, 3]))
+
+fn first<T>(xs: [T]) -> Result<T, String> {
+    if xs.len() == 0 { return Err("empty") }
+    return Ok(xs[0])
+}
+
+fn sum_firsts<T: Num>(a: [T], b: [T]) -> Result<T, String> {
+    return Ok(first(a)? + first(b)?)
+}
+
+struct Counter { n: Int }
+
+impl Counter {
+    fn bump(var self, by: Result<Int, String>) -> Result<Int, String> {
+        self.n += 1
+        let k = by?
+        self.n += k
+        return Ok(self.n)
+    }
+}
+
+let checked = fn(x: Int) -> Result<Int, String> {
+    let v = first([x, 2])?
+    if v < 0 { return Err("negative") }
+    return Ok(v * 2)
+}
+
+print(sum_firsts([1, 2], [10]))
+print(sum_firsts([1.5], []))
+var c = Counter { n: 0 }
+print(c.bump(Ok(5)))
+print(c.bump(Err("nope")))
+print(c.n)
+print(checked(4))
+print(checked(-1))
+print(first(["a"]).map(fn(s: String) -> Int { return s.len() }).unwrap())
+print(first([3]).and_then(fn(x: Int) -> Result<String, String> { return Ok("got {x}") }))
+print(first([0]).map_err(fn(e: String) -> Int { return e.len() }))
+let e: Result<Int, String> = first([])
+print(e.map_err(fn(e: String) -> Int { return e.len() }))
+print(e.ok() ?? 99)
+
+// Match arms may be separated by line breaks alone.
+fn describe(r: Result<Int, String>) -> String {
+    return match r {
+        Ok(n) => "ok {n}"
+        Err(e) => "error {e}"
+    }
+}
+print(describe(Ok(1)))
+print(describe(Err("bad")))

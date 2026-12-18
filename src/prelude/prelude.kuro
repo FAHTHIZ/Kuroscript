@@ -1,0 +1,94 @@
+// The KuroScript prelude: declarations every program can use without an import.
+// It is compiled together with the program; generic declarations here cost nothing
+// unless a program instantiates them.
+
+/// The outcome of an operation that can fail: `Ok` with a value of type `T`,
+/// or `Err` with an error of type `E`. Propagate errors with the postfix `?` operator.
+enum Result<T, E> {
+    Ok(T)
+    Err(E)
+}
+
+impl Result {
+    /// Returns true when the result holds a value.
+    fn is_ok(self) -> Bool {
+        return match self {
+            Ok(_) => true
+            Err(_) => false
+        }
+    }
+
+    /// Returns true when the result holds an error.
+    fn is_err(self) -> Bool {
+        return match self {
+            Ok(_) => false
+            Err(_) => true
+        }
+    }
+
+    /// The value, or null when the result is an error.
+    fn ok(self) -> T? {
+        match self {
+            Ok(v) => { return v }
+            Err(_) => { return null }
+        }
+    }
+
+    /// The error, or null when the result holds a value.
+    fn err(self) -> E? {
+        match self {
+            Ok(_) => { return null }
+            Err(e) => { return e }
+        }
+    }
+
+    /// The value, or `fallback` when the result is an error.
+    fn unwrap_or(self, fallback: T) -> T {
+        match self {
+            Ok(v) => { return v }
+            Err(_) => { return fallback }
+        }
+    }
+
+    /// Applies `f` to the value and leaves an error unchanged.
+    fn map<U>(self, f: fn(T) -> U) -> Result<U, E> {
+        match self {
+            Ok(v) => { return Result.Ok(f(v)) }
+            Err(e) => { return Result.Err(e) }
+        }
+    }
+
+    /// Applies `f` to the error and leaves a value unchanged.
+    fn map_err<F>(self, f: fn(E) -> F) -> Result<T, F> {
+        match self {
+            Ok(v) => { return Result.Ok(v) }
+            Err(e) => { return Result.Err(f(e)) }
+        }
+    }
+
+    /// Chains another fallible step onto a value; an error short-circuits.
+    fn and_then<U>(self, f: fn(T) -> Result<U, E>) -> Result<U, E> {
+        match self {
+            Ok(v) => { return f(v) }
+            Err(e) => { return Result.Err(e) }
+        }
+    }
+}
+
+impl Result where E: Show {
+    /// The value; panics with the error when the result is an error.
+    fn unwrap(self) -> T {
+        match self {
+            Ok(v) => { return v }
+            Err(e) => { panic("called unwrap() on an error: {e}") }
+        }
+    }
+
+    /// The value; panics with `message` and the error when the result is an error.
+    fn expect(self, message: String) -> T {
+        match self {
+            Ok(v) => { return v }
+            Err(e) => { panic("{message}: {e}") }
+        }
+    }
+}

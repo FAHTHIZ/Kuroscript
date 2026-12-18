@@ -9,6 +9,12 @@
 
 namespace kuro {
 
+namespace prelude_files {
+struct File { const char* name; const char* data; std::size_t size; };
+extern const File files[];
+extern const std::size_t file_count;
+} // namespace prelude_files
+
 namespace fs = std::filesystem;
 
 bool read_text_file(const std::string& path, std::string& out) {
@@ -25,6 +31,28 @@ static std::string normalize(const std::string& p) {
     fs::path abs = fs::weakly_canonical(fs::path(p), ec);
     if (ec) abs = fs::absolute(fs::path(p), ec);
     return abs.lexically_normal().generic_string();
+}
+
+// The prelude is parsed like any other module and appended last, after the user's modules.
+// A program that declares its own type with a prelude name keeps its own declaration: the
+// whole prelude module is then left out, so user code is never broken by a new prelude name.
+static void add_prelude(Compilation& c) {
+    std::set<std::string> user_types;
+    for (auto& m : c.program->modules) {
+        for (auto& s : m->structs) user_types.insert(s->name);
+        for (auto& e : m->enums) user_types.insert(e->name);
+        for (auto& t : m->traits) user_types.insert(t->name);
+    }
+    for (std::size_t i = 0; i < prelude_files::file_count; ++i) {
+        const auto& f = prelude_files::files[i];
+        const int file = c.sources.add(std::string("<prelude>/") + f.name, std::string(f.data, f.size));
+        auto module = parse_module(c.sources.get(file).text, file, c.diags);
+        module->file = file;
+        bool clash = false;
+        for (auto& e : module->enums) clash = clash || user_types.count(e->name) > 0;
+        for (auto& s : module->structs) clash = clash || user_types.count(s->name) > 0;
+        if (!clash) c.program->modules.push_back(std::move(module));
+    }
 }
 
 void compile_source(Compilation& c, const std::string& path, const std::string& text, CompileOptions options) {
@@ -58,8 +86,14 @@ void compile_source(Compilation& c, const std::string& path, const std::string& 
         }
         c.program->modules.push_back(std::move(module));
     }
+    if (!c.diags.has_errors()) add_prelude(c);
     if (c.diags.has_errors()) { c.ok = false; return; }
     c.ok = check_program(*c.program, c.diags, options.check);
+}
+
+bool is_builtin_source(const Compilation& c, int file) {
+    const std::string& p = c.sources.get(file).path;
+    return !p.empty() && p[0] == '<' && file != 0;
 }
 
 std::vector<std::string> file_names(const Compilation& c) {

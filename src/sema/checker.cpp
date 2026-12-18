@@ -1680,9 +1680,72 @@ private:
             case Expr::Kind::StructLit: return struct_lit(e, expected);
             case Expr::Kind::Lambda: return lambda(e, expected);
             case Expr::Kind::Match: return match_expr(e, expected);
+            case Expr::Kind::Try: return try_expr(e, expected);
             case Expr::Kind::EnumCase: case Expr::Kind::If: break;
         }
         return set(e, T.error_t());
+    }
+
+    // `Result` is any enum named Result whose variants are Ok(T) and Err(E) - the prelude's, or
+    // a program's own declaration of the same shape (which replaces the prelude's).
+    const EnumInfo* result_info(TypeP t) const {
+        if (!t || t->kind != TK::Enum) return nullptr;
+        const EnumInfo& info = P.enums[static_cast<std::size_t>(t->decl)];
+        const std::string& name = info.base.empty() ? info.name : info.base;
+        if (name != "Result" || info.variants.size() != 2) return nullptr;
+        if (info.variants[0].name != "Ok" || info.variants[0].payload.size() != 1) return nullptr;
+        if (info.variants[1].name != "Err" || info.variants[1].payload.size() != 1) return nullptr;
+        return &info;
+    }
+
+    // Postfix `?`. On a Result it yields the Ok value or returns the Err from the enclosing
+    // function, whose return type must be a Result with the same error type. On an optional it
+    // yields the value or returns null from a function that returns an optional.
+    TypeP try_expr(Expr& e, TypeP expected) {
+        TypeP ret = ctx->ret;
+        const bool known_ret = !ctx->infer_ret;
+        TypeP t = expr(*e.left, ret && ret->kind == TK::Optional && expected ? T.optional(expected) : nullptr);
+        if (is_error(t)) return set(e, t);
+        const std::string where = ctx->lambda ? "closure" : "function";
+        if (ctx->const_ctx) { err(e.span, "'?' cannot be used in a constant expression"); return set(e, T.error_t()); }
+        if (!known_ret) {
+            err(e.span, "'?' needs the closure's return type to be declared", "annotate the closure: fn(...) -> Result<T, E> { ... }");
+            return set(e, T.error_t());
+        }
+        if (t->kind == TK::Optional) {
+            if (!ret || ret->kind != TK::Optional) {
+                err(e.span, "'?' on an optional value requires the enclosing " + where + " to return an optional",
+                    ret && ret->kind != TK::Void ? "this " + where + " returns " + type_name(ret) + "; use '?" "?' to supply a default instead"
+                                                 : "use 'if let' or '?" "?' to handle the missing value here");
+                return set(e, T.error_t());
+            }
+            e.variant = -1;
+            return set(e, t->a);
+        }
+        const EnumInfo* info = result_info(t);
+        if (!info) {
+            err(e.left->span, "'?' requires a Result or an optional value, found " + type_name(t));
+            return set(e, T.error_t());
+        }
+        const EnumInfo* ret_info = result_info(ret);
+        if (!ret_info) {
+            const bool top = !ctx->decl && !ctx->lambda;
+            err(e.span, top ? "'?' cannot be used at the top level of a script"
+                            : "'?' on a Result requires the enclosing " + where + " to return a Result",
+                top ? "move the code into a function that returns Result<T, E>, or handle the error with 'match'"
+                    : "this " + where + " returns " + type_name(ret ? ret : T.void_t()) + "; handle the error with 'match' or 'unwrap_or'");
+            return set(e, T.error_t());
+        }
+        TypeP err_t = info->variants[1].payload[0];
+        TypeP ret_err = ret_info->variants[1].payload[0];
+        if (err_t != ret_err) {
+            err(e.span, "'?' cannot propagate an error of type " + type_name(err_t) + " from a " + where + " whose error type is " + type_name(ret_err),
+                "convert the error first, for example: .map_err(fn(e: " + type_name(err_t) + ") -> " + type_name(ret_err) + " { ... })?");
+            return set(e, T.error_t());
+        }
+        e.type_id = ret->decl;
+        e.variant = 1;
+        return set(e, info->variants[0].payload[0]);
     }
 
     bool numeric_like(TypeP t) const { return is_numeric(t) || (t && t->kind == TK::Param && has_builtin(t, B_Num)); }
@@ -1966,6 +2029,14 @@ private:
                         "example: " + callee.text + " { field: value }");
                     for (auto& a : e.args) expr(*a, nullptr);
                     return set(e, T.error_t());
+                }
+                // Bare `Ok(x)` / `Err(e)` construct the prelude's Result; the type arguments are
+                // inferred from the expected type, as with `Result.Ok(x)`.
+                if ((callee.text == "Ok" || callee.text == "Err") && enum_index.count("Result")) {
+                    e.kind = Expr::Kind::MethodCall;
+                    e.text = callee.text;
+                    callee.text = "Result";
+                    return method_call(e, expected);
                 }
             }
         }

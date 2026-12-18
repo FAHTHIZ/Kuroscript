@@ -114,6 +114,11 @@ print(twice(Sq { s: 2.0 }))
     {"exclusivity", "fn two(var a: Int, var b: Int) {}\nvar n = 1\ntwo(&n, &n)\n", {"overlapping mutable accesses"}, false},
     {"recovery restores struct literals", "struct P { x: Int }\nwhile let a = 1 {}\nlet p = P { x: 1 }\n",
      {"expected an expression (found 'let')"}, false},
+    // These cases run without the prelude, so they declare a Result of the prelude's shape.
+    {"match arms separated by line breaks", "enum E { A, B }\nfn f(e: E) -> Int {\n    return match e {\n        A => 1\n        B => 2\n    }\n}\nprint(f(E.A))\n", {}, true},
+    {"? propagates a Result error", "enum Result<T, E> { Ok(T), Err(E) }\nfn f() -> Result<Int, String> { return Result.Ok(1) }\nfn g() -> Result<Int, String> { return Result.Ok(f()? + 1) }\nprint(g())\n", {}, true},
+    {"? needs a matching error type", "enum Result<T, E> { Ok(T), Err(E) }\nfn f() -> Result<Int, String> { return Result.Ok(1) }\nfn g() -> Result<Int, Bool> { return Result.Ok(f()?) }\n",
+     {"cannot propagate an error of type String"}, false},
 };
 
 } // namespace

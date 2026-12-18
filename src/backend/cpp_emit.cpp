@@ -640,6 +640,19 @@ private:
                 close();
                 return {n, true};
             }
+            case Expr::Kind::Try: {
+                Val l = expr(*e.left);
+                const std::string o = fresh();
+                sync();
+                w(ctype(e.left->type) + " " + o + " = " + mv(l) + ";");
+                if (e.variant < 0) {
+                    w("if (!" + o + ".has_value()) return std::nullopt;");
+                    return tmp(e.type, "std::move(*" + o + ")");
+                }
+                const std::string v = std::to_string(e.variant);
+                w("if (" + o + ".tag == " + v + ") return mk" + std::to_string(e.type_id) + "_" + v + "(std::move(" + o + ".p" + v + "_0));");
+                return tmp(e.type, "std::move(" + o + ".p0_0)");
+            }
             case Expr::Kind::Call: return call(e);
             case Expr::Kind::MethodCall: return method_call(e);
             case Expr::Kind::EnumCase: {

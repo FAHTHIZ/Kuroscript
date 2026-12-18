@@ -184,6 +184,7 @@ std::vector<DocPage> generate_docs(const Compilation& c) {
     std::vector<DocPage> pages;
     for (std::size_t file = 0; file < c.sources.size(); ++file) {
         const int fid = static_cast<int>(file);
+        if (is_builtin_source(c, fid)) continue; // the prelude is documented in docs/error-handling.md
         std::vector<int> types, fns, consts;
         for (std::size_t i = 0; i < P.defs.size(); ++i) {
             const SymbolDef& d = P.defs[i];

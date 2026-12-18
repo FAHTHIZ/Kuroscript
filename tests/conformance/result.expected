@@ -1,0 +1,21 @@
+Result.Ok(42)
+Result.Err("not a digit: 'x'")
+Result.Err("empty input")
+4
+null
+Result.Ok(11)
+Result.Err("empty")
+Result.Ok(6)
+Result.Err("nope")
+7
+Result.Ok(8)
+Result.Err("negative")
+1
+Result.Ok("got 3")
+Result.Ok(0)
+Result.Err(5)
+99
+ok 1
+error bad
+--- stderr
+--- exit 0
