@@ -696,8 +696,7 @@ Value VM::builtin(std::int32_t id, Value* a, std::int32_t argc) {
             need(1);
             std::string s = to_string(a[0]);
             s += '\n';
-            if (b == Builtin::Print) std::fwrite(s.data(), 1, s.size(), stdout);
-            else { std::fflush(stdout); std::fwrite(s.data(), 1, s.size(), stderr); }
+            emit(b == Builtin::Eprint, s);
             return Value();
         }
         case Builtin::Len: need(1); return Value::integer(static_cast<std::int64_t>(length(a[0])));
@@ -747,6 +746,13 @@ Value VM::builtin(std::int32_t id, Value* a, std::int32_t argc) {
         }
         case Builtin::Input: {
             need(0);
+            if (ReplayLog* r = opt_.replay) {
+                if (r->input_cursor < r->inputs.size()) {
+                    const std::size_t k = r->input_cursor++;
+                    return r->input_eof[k] ? Value() : make_str(r->inputs[k]);
+                }
+                r->flush_new(); // show the output so far before blocking on a fresh line
+            }
             std::fflush(stdout);
             std::string line;
             int c;
@@ -756,8 +762,13 @@ Value VM::builtin(std::int32_t id, Value* a, std::int32_t argc) {
                 if (c == '\n') break;
                 line.push_back(static_cast<char>(c));
             }
-            if (!any) return Value();
             if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (ReplayLog* r = opt_.replay) {
+                r->inputs.push_back(line);
+                r->input_eof.push_back(!any);
+                ++r->input_cursor;
+            }
+            if (!any) return Value();
             return make_str(std::move(line));
         }
         case Builtin::ReadFile: {
@@ -770,6 +781,16 @@ Value VM::builtin(std::int32_t id, Value* a, std::int32_t argc) {
         }
         case Builtin::WriteFile: {
             need(2);
+            if (ReplayLog* r = opt_.replay) {
+                if (r->write_cursor < r->writes.size()) return Value::boolean(r->writes[r->write_cursor++]);
+                std::ofstream out(str_of(a[0]), std::ios::binary);
+                const std::string& s = str_of(a[1]);
+                if (out) out.write(s.data(), static_cast<std::streamsize>(s.size()));
+                const bool ok = static_cast<bool>(out);
+                r->writes.push_back(ok);
+                ++r->write_cursor;
+                return Value::boolean(ok);
+            }
             std::ofstream out(str_of(a[0]), std::ios::binary);
             if (!out) return Value::boolean(false);
             const std::string& s = str_of(a[1]);
@@ -986,13 +1007,51 @@ std::string VM::stack_trace() const {
     return out;
 }
 
+std::size_t ReplayLog::output_size() const {
+    std::size_t n = 0;
+    for (const auto& c : output) n += c.text.size();
+    return n;
+}
+
+void ReplayLog::flush_new() {
+    std::size_t pos = 0;
+    for (const auto& c : output) {
+        const std::size_t end = pos + c.text.size();
+        if (end > shown) {
+            const std::size_t from = shown > pos ? shown - pos : 0;
+            if (c.is_stderr) std::fflush(stdout);
+            std::fwrite(c.text.data() + from, 1, c.text.size() - from, c.is_stderr ? stderr : stdout);
+            if (c.is_stderr) std::fflush(stderr);
+            shown = end;
+        }
+        pos = end;
+    }
+    std::fflush(stdout);
+}
+
+void VM::emit(bool to_stderr, const std::string& text) {
+    if (opt_.replay) {
+        auto& out = opt_.replay->output;
+        if (!out.empty() && out.back().is_stderr == to_stderr) out.back().text += text;
+        else out.push_back({to_stderr, text});
+        return;
+    }
+    if (to_stderr) { std::fflush(stdout); std::fwrite(text.data(), 1, text.size(), stderr); }
+    else std::fwrite(text.data(), 1, text.size(), stdout);
+}
+
 void VM::report(const RuntimeError& e) {
     std::fflush(stdout);
-    std::string msg = e.kind + ": " + e.message + "\n" + stack_trace();
-    std::fwrite(msg.data(), 1, msg.size(), stderr);
+    emit(true, e.kind + ": " + e.message + "\n" + stack_trace());
 }
 
 int VM::run_main() {
+    if (opt_.replay) {
+        opt_.replay->output.clear();
+        opt_.replay->input_cursor = opt_.replay->write_cursor = 0;
+        opt_.replay->shown = opt_.replay->committed;
+        opt_.replay->exit_code = -1;
+    }
     try {
         run_function(M.entry);
     } catch (const RuntimeError& e) {
@@ -1002,6 +1061,7 @@ int VM::run_main() {
     } catch (const ExitRequest& x) {
         reset();
         std::fflush(stdout);
+        if (opt_.replay) opt_.replay->exit_code = x.code;
         return x.code;
     }
     std::fflush(stdout);

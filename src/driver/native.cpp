@@ -40,6 +40,8 @@ constexpr const char* kNull = " >NUL 2>&1";
 constexpr const char* kNull = " >/dev/null 2>&1";
 #endif
 
+} // namespace
+
 std::string find_cxx(const std::string& requested) {
     if (!requested.empty()) return requested;
     if (const char* env = std::getenv("KURO_CXX")) if (*env) return env;
@@ -49,8 +51,6 @@ std::string find_cxx(const std::string& requested) {
     }
     return "";
 }
-
-} // namespace
 
 std::string write_native_sources(Compilation& c, const std::string& dir, std::string& error) {
     std::string cpp;

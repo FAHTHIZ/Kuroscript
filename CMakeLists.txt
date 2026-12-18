@@ -41,6 +41,7 @@ add_library(kuro_core STATIC
     src/tools/format.cpp
     src/tools/lsp.cpp
     src/tools/docgen.cpp
+    src/tools/repl.cpp
     src/driver/project.cpp
     src/support/json.cpp
     src/runtime/vm.cpp
@@ -61,7 +62,7 @@ add_custom_command(
     COMMENT "Embedding the native runtime"
     VERBATIM)
 
-add_executable(kuro src/driver/main.cpp src/driver/native.cpp ${KURO_EMBEDDED})
+add_executable(kuro src/driver/main.cpp src/driver/native.cpp src/driver/doctor.cpp ${KURO_EMBEDDED})
 target_link_libraries(kuro PRIVATE kuro_core)
 target_compile_definitions(kuro PRIVATE KURO_VERSION="${PROJECT_VERSION}-dev")
 kuro_warnings(kuro)

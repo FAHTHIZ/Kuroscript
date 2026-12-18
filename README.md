@@ -63,9 +63,11 @@ stack trace and exit with status 1.
 - **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
   verified bytecode format, and a native backend that emits C++17 and calls the system C++
   compiler (the approach Nim uses).
-- **Tools:** `kuro new` (project scaffolding with `kuro.toml`), `kuro doc` (Markdown API docs
-  from `///` comments), `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`, and `kuro lsp`, a language server
-  whose completion, hover and rename come from the type checker (see [docs/editors.md](docs/editors.md)).
+- **Tools:** `kuro new` (project scaffolding with `kuro.toml`), `kuro doc` (Markdown or HTML API
+  docs from `///` comments), `kuro repl` (interactive loop on the VM), `kuro doctor` (toolchain and
+  project health check), `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`,
+  and `kuro lsp`, a language server whose completion, hover and rename come from the type checker
+  (see [docs/editors.md](docs/editors.md) and [docs/tools.md](docs/tools.md)).
 - **Testing:** front-end unit tests, CLI integration tests, a conformance suite that runs every
   program on both backends and compares output, stderr and exit code, an ASan/UBSan CI job,
   and a test that type-checks every `kuro` code block in this repository's Markdown files
@@ -99,6 +101,9 @@ build/kuro check examples/tour.kuro        # type check only
 build/kuro build examples/tour.kuro -o tour && ./tour   # native executable
 build/kuro test file.kuro                  # run `test "name" { ... }` blocks
 build/kuro fmt --check .                   # report files that need formatting
+build/kuro repl                            # interactive session; :help lists commands
+build/kuro doctor                          # check the C++ compiler, both backends and the project
+build/kuro doc examples/tour.kuro --html   # HTML API docs with an index page in doc/
 build/kuro compile examples/tour.kuro -o tour.kbc && build/kuro run tour.kbc
 ```
 

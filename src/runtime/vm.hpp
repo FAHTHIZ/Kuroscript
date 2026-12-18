@@ -11,11 +11,31 @@
 
 namespace kuro::rt {
 
+// Lets an embedder (the REPL) run a program repeatedly: output is captured instead of
+// written, and the results of input() and write_file() are recorded on the first run and
+// returned unchanged when the same program prefix is replayed.
+struct ReplayLog {
+    struct Chunk { bool is_stderr; std::string text; };
+    std::vector<Chunk> output;              // cleared by the VM at the start of each run
+    std::vector<std::string> inputs;        // recorded input() lines
+    std::vector<bool> input_eof;            // parallel to inputs: true if input() hit end of file
+    std::vector<bool> writes;               // recorded write_file() results
+    std::size_t input_cursor = 0, write_cursor = 0;
+    std::size_t committed = 0;              // output bytes produced by the accepted prefix
+    std::size_t shown = 0;                  // output bytes of this run already written out
+    int exit_code = -1;                     // set when the program called exit()
+
+    std::size_t output_size() const;
+    // Writes the captured output past `shown` to stdout/stderr and advances `shown`.
+    void flush_new();
+};
+
 struct VMOptions {
     std::vector<std::string> args;         // values returned by args()
     std::size_t max_frames = 50000;        // recursion limit
     std::size_t max_locals = 1u << 20;     // total local slots across all frames
     std::size_t max_stack = 1u << 18;      // operand stack capacity
+    ReplayLog* replay = nullptr;           // when set, output is captured (see ReplayLog)
 };
 
 // Raised for every runtime failure; the VM prints it with a stack trace.
@@ -69,6 +89,7 @@ private:
     void reset();
     std::string stack_trace() const;
     void report(const RuntimeError& e);
+    void emit(bool to_stderr, const std::string& text);
 
     Value builtin(std::int32_t id, Value* args, std::int32_t argc);
     Value mutating_builtin(std::int32_t id, Value& target, Value* args, std::int32_t argc);
