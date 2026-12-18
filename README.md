@@ -4,8 +4,8 @@ An experimental, statically typed, general-purpose programming language with a b
 for fast iteration and a native backend that produces real executables.
 
 > Status: `0.2.0-dev`. The core language, both backends and the first tools work and are
-> tested in CI, but KuroScript is **not production-ready**: there are no generics, traits,
-> package manager or standard library modules yet. [STATUS.md](STATUS.md) is the honest,
+> tested in CI, but KuroScript is **not production-ready**: there is no
+> package manager and there are no standard library modules yet. [STATUS.md](STATUS.md) is the honest,
 > itemised record of what is done, in progress and planned.
 
 ## A short tour
@@ -58,7 +58,10 @@ stack trace and exit with status 1.
 - **Language:** `let`/`var`, Int/Float/Bool/String, arrays, sorted maps, structs, enums with
   payloads, `impl` methods (including `var self` mutating methods), `match` with exhaustiveness
   checking, optionals (`T?`, `??`, `if let`), closures, `const` with compile-time evaluation,
-  string interpolation, `test` blocks, relative `import "file.kuro"`. Values have copy-on-write
+  string interpolation, `test` blocks, relative `import "file.kuro"`.
+  Generics with trait bounds (`fn largest<T: Ord>(xs: [T]) -> T?`), user traits and
+  conditional `impl ... where T: Bound`, compiled by monomorphization
+  (see [docs/generics.md](docs/generics.md)). Values have copy-on-write
   value semantics; there is no garbage collector and no borrow checker.
 - **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
   verified bytecode format, and a native backend that emits C++17 and calls the system C++
@@ -73,7 +76,7 @@ stack trace and exit with status 1.
   and a test that type-checks every `kuro` code block in this repository's Markdown files
   (and compares the output where one is shown).
 
-Not implemented yet (planned, see [docs/roadmap.md](docs/roadmap.md)): generics, traits,
+Not implemented yet (planned, see [docs/roadmap.md](docs/roadmap.md)): trait objects,
 error-handling types, async and structured concurrency, FFI, reflection, a package manager,
 a debugger, a WebAssembly backend and self-hosting.
 

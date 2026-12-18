@@ -8,15 +8,17 @@
 
 namespace kuro {
 
-enum class TK { Int, Float, Bool, String, Void, Null, Array, Map, Optional, Struct, Enum, Fn, Error };
+// Param is a generic type parameter (only inside generic declarations; never reaches the backends).
+enum class TK { Int, Float, Bool, String, Void, Null, Array, Map, Optional, Struct, Enum, Fn, Param, Error };
 
 struct Type {
     TK kind = TK::Error;
     const Type* a = nullptr;           // Array elem / Map key / Optional inner / Fn return
     const Type* b = nullptr;           // Map value
     std::vector<const Type*> params;   // Fn params
-    int decl = -1;                     // Struct/Enum index
-    std::string name;                  // Struct/Enum name
+    int decl = -1;                     // Struct/Enum index, or type parameter id
+    std::string name;                  // Struct/Enum/parameter name
+    bool has_param = false;            // mentions a type parameter (see contains_param)
 };
 using TypeP = const Type*;
 
@@ -34,7 +36,8 @@ public:
     TypeP map(TypeP key, TypeP value);
     TypeP optional(TypeP inner);
     TypeP fn(std::vector<TypeP> params, TypeP ret);
-    TypeP nominal(TK kind, int decl, const std::string& name);
+    TypeP nominal(TK kind, int decl, const std::string& name, bool has_param = false);
+    TypeP param(int id, const std::string& name) { return nominal(TK::Param, id, name, true); }
 
 private:
     TypeP intern(Type t);
@@ -44,6 +47,8 @@ private:
 
 std::string type_name(TypeP t);
 std::string type_key(const Type& t);
+// Whether a type mentions a generic type parameter anywhere (directly or via a generic instance).
+inline bool contains_param(TypeP t) { return t && t->has_param; }
 inline bool is_numeric(TypeP t) { return t && (t->kind == TK::Int || t->kind == TK::Float); }
 inline bool is_error(TypeP t) { return !t || t->kind == TK::Error; }
 // Types usable as map keys and in ordered comparisons of keys.

@@ -10,16 +10,17 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [x] Add starter examples and black-box integration tests.
 - [x] Document scope and provisional design decisions.
 - [ ] Split the prototype into compiler, bytecode, runtime, and CLI libraries.
-- [ ] Add sanitizer and fuzzing jobs.
+- [ ] Add sanitizer and fuzzing jobs. (Done: ASan + UBSan CI job. Open: fuzzing.)
 
 ## Stage 1 — language core
 
 - [ ] Freeze a versioned grammar for the first alpha.
-- [ ] Add user-defined functions, parameters, returns, lexical scopes, and call frames.
-- [ ] Add arrays, maps, structs, enums, pattern matching, and modules.
-- [ ] Implement symbol resolution and compile-time diagnostics.
-- [ ] Implement a sound static type checker with local inference.
-- [ ] Add generics and trait/interface constraints after the base type model is stable.
+- [x] Add user-defined functions, parameters, returns, lexical scopes, and call frames.
+- [x] Add arrays, maps, structs, enums, pattern matching, and modules.
+- [x] Implement symbol resolution and compile-time diagnostics.
+- [x] Implement a sound static type checker with local inference.
+- [x] Add generics and trait constraints (definition-checked, monomorphized; see `docs/generics.md`).
+- [ ] Generics follow-ups: explicit type arguments, trait objects, supertraits, associated types.
 - [ ] Formalize numeric widths, overflow, Unicode, and error propagation.
 
 ## Stage 2 — runtime and systems capabilities

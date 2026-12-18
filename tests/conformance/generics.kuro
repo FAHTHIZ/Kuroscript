@@ -1,0 +1,265 @@
+// Generics and traits: monomorphized instances must behave identically on both backends.
+
+trait Describe {
+    fn describe(self) -> String
+
+    fn shout(self) -> String {
+        return self.describe().upper() + "!"
+    }
+}
+
+trait Zero {
+    fn zero() -> Self
+    fn add(self, other: Self) -> Self
+}
+
+struct Box<T> {
+    value: T
+}
+
+impl Box {
+    fn new(value: T) -> Box<T> {
+        return Box { value: value }
+    }
+
+    fn get(self) -> T {
+        return self.value
+    }
+
+    fn map<U>(self, f: fn(T) -> U) -> Box<U> {
+        return Box { value: f(self.value) }
+    }
+
+    fn set(var self, value: T) {
+        self.value = value
+    }
+}
+
+// Conditional implementation: Box<T> describes itself when T does.
+impl Describe for Box where T: Describe {
+    fn describe(self) -> String {
+        return "box of " + self.value.describe()
+    }
+}
+
+enum Maybe<T> {
+    Just(T)
+    Nothing
+}
+
+impl Maybe {
+    fn unwrap_or(self, fallback: T) -> T {
+        return match self {
+            Just(v) => v,
+            Nothing => fallback,
+        }
+    }
+
+    fn is_just(self) -> Bool {
+        return match self {
+            Just(_) => true,
+            Nothing => false,
+        }
+    }
+}
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+impl Pair {
+    fn swap(self) -> Pair<B, A> {
+        return Pair { first: self.second, second: self.first }
+    }
+}
+
+impl Pair where A: Num, B: Num {
+    fn doubled(self) -> Pair<A, B> {
+        return Pair { first: self.first + self.first, second: self.second + self.second }
+    }
+}
+
+enum Tree<T> {
+    Leaf
+    Node([Tree<T>], T)
+}
+
+struct Point {
+    x: Int
+    y: Int
+}
+
+impl Describe for Point {
+    fn describe(self) -> String {
+        return "point({self.x}, {self.y})"
+    }
+}
+
+impl Describe for Int {
+    fn describe(self) -> String {
+        return "int {self}"
+    }
+}
+
+impl Zero for Int {
+    fn zero() -> Int {
+        return 0
+    }
+
+    fn add(self, other: Int) -> Int {
+        return self + other
+    }
+}
+
+impl Zero for String {
+    fn zero() -> String {
+        return ""
+    }
+
+    fn add(self, other: String) -> String {
+        return self + other
+    }
+}
+
+trait Counter {
+    fn bump(var self)
+}
+
+struct Clicks {
+    n: Int
+}
+
+impl Counter for Clicks {
+    fn bump(var self) {
+        self.n += 1
+    }
+}
+
+fn identity<T>(x: T) -> T {
+    return x
+}
+
+fn largest<T: Ord>(xs: [T]) -> T? {
+    var best = xs.first()
+    for x in xs {
+        if let b = best {
+            if x > b {
+                best = x
+            }
+        }
+    }
+    return best
+}
+
+fn sum<T: Num>(xs: [T], start: T) -> T {
+    var total = start
+    for x in xs {
+        total = total + x
+    }
+    return total
+}
+
+fn total<T: Zero>(xs: [T]) -> T {
+    var acc = T.zero()
+    for x in xs {
+        acc = acc.add(x)
+    }
+    return acc
+}
+
+fn loud<T: Describe>(x: T) -> String {
+    return x.shout()
+}
+
+fn bump_twice<T: Counter>(start: T) -> T {
+    var c = start
+    c.bump()
+    c.bump()
+    return c
+}
+
+fn count<T>(t: Tree<T>) -> Int {
+    var n = 0
+    match t {
+        Leaf => { n = 0 },
+        Node(kids, _) => {
+            n = 1
+            for k in kids {
+                n += count(k)
+            }
+        },
+    }
+    return n
+}
+
+fn apply<T, U>(x: T, f: fn(T) -> U) -> U {
+    let g = fn(y: T) => f(y)
+    return g(x)
+}
+
+fn tally<K: Key>(keys: [K]) -> [K: Int] {
+    var counts: [K: Int] = [:]
+    for k in keys {
+        counts[k] = (counts.get(k) ?? 0) + 1
+    }
+    return counts
+}
+
+fn sorted<T: Ord>(xs: [T]) -> [T] {
+    var copy = xs
+    copy.sort()
+    return copy
+}
+
+fn same<T: Eq>(a: T, b: T) -> Bool {
+    return a == b
+}
+
+fn main() {
+    print(identity(3))
+    print(identity("hi"))
+    print(identity([1.5]))
+
+    var b = Box.new(41)
+    print(b.get() + 1)
+    b.set(1)
+    print(b)
+    let s = b.map(fn(x) => "v={x}")
+    print(s.get())
+    print(s)
+
+    print(largest([3, 9, 2]))
+    print(largest(["a", "c", "b"]))
+    let none: [Int] = []
+    print(largest(none))
+    print(sum([1.5, 2.5], 0.0))
+    print(sum([1, 2, 3], 0))
+    print(total([1, 2, 3]))
+    print(total(["a", "b"]))
+
+    let m: Maybe<Int> = Maybe.Nothing
+    print(m.unwrap_or(7))
+    print(m.is_just())
+    print(Maybe.Just("x").unwrap_or("y"))
+    print(Maybe.Just(5))
+    print(Maybe.Just(Box.new(2)))
+
+    let p = Pair { first: 1, second: "x" }
+    print(p.swap())
+    print(Pair { first: 2, second: 1.5 }.doubled())
+
+    print(loud(Point { x: 1, y: 2 }))
+    print(loud(12))
+    print(loud(Box.new(Point { x: 3, y: 4 })))
+    print(3.describe())
+    print(bump_twice(Clicks { n: 0 }))
+
+    let t = Tree.Node([Tree.Node([], 2), Tree.Leaf], 1)
+    print(count(t))
+    print(apply(3, fn(x) => x * 2))
+    print(tally(["a", "b", "a"]))
+    print(sorted([3, 1, 2]))
+    print(same(Box.new(1), Box.new(1)))
+    print(same(Point { x: 1, y: 2 }, Point { x: 2, y: 1 }))
+}

@@ -20,7 +20,7 @@ enum class Tok {
     Ident, Int, Float, String, InterpString,
     // keywords
     Let, Var, Const, Fn, Return, If, Else, While, For, In, Break, Continue,
-    Struct, Enum, Impl, Match, True, False, Null, And, Or, Self, Import, Test, Pub,
+    Struct, Enum, Impl, Match, True, False, Null, And, Or, Self, Import, Test, Trait, Where, Pub,
     // trivia (only produced when comments are requested)
     Comment,
     Eof

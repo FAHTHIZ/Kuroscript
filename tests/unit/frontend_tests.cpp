@@ -85,6 +85,30 @@ fn f(b: Bool) -> Int { return match b { _ => 0, true => 1 } }
     {"struct literal fields", "struct P { x: Int, y: Int }\nlet p = P { x: 1 }\nprint(p)\n", {"missing field(s) in 'P' literal: y"}, false},
     {"parser recovers", "let a = (1 +\nlet b = 2\nprint(b)\n", {"parser error: expected an expression"}, false},
     {"closure inference", "let f = fn(a: Int, b: Int) => a * b\nprint(f(2, 3))\nlet g = [1, 2].filter(fn(x) => x > 1)\nprint(g)\n", {}, true},
+    {"generic function and struct", R"(
+struct Box<T> { value: T }
+impl Box { fn get(self) -> T { return self.value } }
+fn wrap<T>(x: T) -> Box<T> { return Box { value: x } }
+let b = wrap(3)
+print(b.get() + 1)
+let s: Box<String> = wrap("a")
+print(s.get().upper())
+)", {}, true},
+    {"generic body checked at definition", "fn f<T>(a: T, b: T) -> Bool {\n    return a < b\n}\n",
+     {"operator '<' cannot compare T and T", "add a bound: T: Ord"}, false},
+    {"bound checked at use", "fn f<T: Num>(a: T) -> T { return a + a }\nprint(f(\"x\"))\n",
+     {"'f' requires T: Num, but String does not implement 'Num'"}, false},
+    {"trait impl and bound method", R"(
+trait Area { fn area(self) -> Float }
+struct Sq { s: Float }
+impl Area for Sq { fn area(self) -> Float { return self.s * self.s } }
+fn twice<T: Area>(x: T) -> Float { return 2.0 * x.area() }
+print(twice(Sq { s: 2.0 }))
+)", {}, true},
+    {"trait impl must be complete", "trait A { fn a(self) -> Int }\nstruct S { x: Int }\nimpl A for S {}\n",
+     {"'S' does not implement 'a', required by trait 'A'"}, false},
+    {"type argument count", "struct B<T> { v: T }\nlet b: B<Int, Int> = B { v: 1 }\n", {"expects 1 type argument, found 2"}, false},
+    {"type parameter scoping", "fn f<T>(x: T) -> T { return x }\nlet y: T = 1\n", {"unknown type 'T'"}, false},
 };
 
 } // namespace

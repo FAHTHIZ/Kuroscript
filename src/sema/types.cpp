@@ -16,6 +16,7 @@ std::string type_key(const Type& t) {
         case TK::Optional: return type_key(*t.a) + "?";
         case TK::Struct: return "struct#" + std::to_string(t.decl) + ":" + t.name;
         case TK::Enum: return "enum#" + std::to_string(t.decl) + ":" + t.name;
+        case TK::Param: return "param#" + std::to_string(t.decl) + ":" + t.name;
         case TK::Fn: {
             std::string s = "fn(";
             for (std::size_t i = 0; i < t.params.size(); ++i) {
@@ -31,7 +32,7 @@ std::string type_key(const Type& t) {
 std::string type_name(TypeP t) {
     if (!t) return "<unknown>";
     switch (t->kind) {
-        case TK::Struct: case TK::Enum: return t->name;
+        case TK::Struct: case TK::Enum: case TK::Param: return t->name;
         case TK::Null: return "null";
         case TK::Array: return "[" + type_name(t->a) + "]";
         case TK::Map: return "[" + type_name(t->a) + ": " + type_name(t->b) + "]";
@@ -71,17 +72,25 @@ TypeP TypeTable::intern(Type t) {
     return result;
 }
 
-TypeP TypeTable::array(TypeP elem) { Type t; t.kind = TK::Array; t.a = elem; return intern(std::move(t)); }
-TypeP TypeTable::map(TypeP key, TypeP value) { Type t; t.kind = TK::Map; t.a = key; t.b = value; return intern(std::move(t)); }
+TypeP TypeTable::array(TypeP elem) {
+    Type t; t.kind = TK::Array; t.a = elem; t.has_param = contains_param(elem); return intern(std::move(t));
+}
+TypeP TypeTable::map(TypeP key, TypeP value) {
+    Type t; t.kind = TK::Map; t.a = key; t.b = value; t.has_param = contains_param(key) || contains_param(value);
+    return intern(std::move(t));
+}
 TypeP TypeTable::optional(TypeP inner) {
     if (inner->kind == TK::Optional || inner->kind == TK::Error) return inner;
-    Type t; t.kind = TK::Optional; t.a = inner; return intern(std::move(t));
+    Type t; t.kind = TK::Optional; t.a = inner; t.has_param = contains_param(inner); return intern(std::move(t));
 }
 TypeP TypeTable::fn(std::vector<TypeP> params, TypeP ret) {
-    Type t; t.kind = TK::Fn; t.params = std::move(params); t.a = ret; return intern(std::move(t));
+    Type t; t.kind = TK::Fn; t.params = std::move(params); t.a = ret;
+    t.has_param = contains_param(ret);
+    for (TypeP p : t.params) t.has_param = t.has_param || contains_param(p);
+    return intern(std::move(t));
 }
-TypeP TypeTable::nominal(TK kind, int decl, const std::string& name) {
-    Type t; t.kind = kind; t.decl = decl; t.name = name; return intern(std::move(t));
+TypeP TypeTable::nominal(TK kind, int decl, const std::string& name, bool has_param) {
+    Type t; t.kind = kind; t.decl = decl; t.name = name; t.has_param = has_param; return intern(std::move(t));
 }
 
 } // namespace kuro

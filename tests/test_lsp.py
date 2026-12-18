@@ -230,6 +230,27 @@ def main() -> int:
         r = c.request("textDocument/formatting", {"textDocument": {"uri": uri}, "options": {"tabSize": 4, "insertSpaces": True}})
         require(r["result"][0]["newText"] == "let a = 1\nprint(a)\n", f"bad formatting: {r}")
 
+        # generics and traits: hover shows bounds, completion lists trait-provided methods
+        generic = (
+            "/// Things that can describe themselves.\ntrait Describe {\n    fn describe(self) -> String\n}\n"
+            "struct Box<T> {\n    value: T\n}\n"
+            "impl Describe for Box where T: Describe {\n    fn describe(self) -> String {\n        return self.value.describe()\n    }\n}\n"
+            "fn show<T: Describe>(x: T) -> String {\n    return x.describe()\n}\n"
+            "fn main() {\n    let b = Box { value: 1 }\n    print(b.value)\n}\n"
+        )
+        c.notify("textDocument/didChange", {"textDocument": {"uri": uri, "version": 9}, "contentChanges": [{"text": generic}]})
+        gd = c.diagnostics(uri)
+        require(not [x for x in gd if x["severity"] == 1], f"generic program has errors: {gd}")
+        h = c.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos(generic, "show<", 1)})
+        require("fn show<T: Describe>(x: T) -> String" in h["result"]["contents"]["value"], f"generic hover: {h}")
+        h = c.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos(generic, "Describe", 1, 2)})
+        val = h["result"]["contents"]["value"]
+        require("trait Describe" in val and "describe themselves" in val, f"trait hover: {h}")
+        h = c.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos(generic, "x.describe", 3)})
+        require("Describe.describe" in h["result"]["contents"]["value"], f"bound method hover: {h}")
+        h = c.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos(generic, "let b", 4)})
+        require("Box<Int>" in h["result"]["contents"]["value"], f"instance hover: {h}")
+
         # unknown methods get a JSON-RPC error, not a crash
         r = c.request("workspace/unknownThing", {})
         require(r.get("error", {}).get("code") == -32601, f"unknown method: {r}")

@@ -109,7 +109,9 @@ Rendering, physics, editors, and asset tools should remain libraries or companio
 2. Integer overflow policy and checked-arithmetic defaults.
 3. Error syntax and resource-cleanup semantics.
 4. Module/package boundaries and package identity rules.
-5. Generic monomorphization versus runtime representation trade-offs.
+5. ~~Generic monomorphization versus runtime representation trade-offs.~~ Resolved: definition-checked
+   generics compiled by monomorphization; a dictionary-passing fallback is reserved for separate
+   compilation of packages. See [generics.md](generics.md).
 6. Native backend and minimum supported targets.
 7. Whether bytecode becomes a stable distribution format or remains a VM implementation detail.
 8. Unicode strings, grapheme iteration, and byte-oriented APIs.

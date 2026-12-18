@@ -31,6 +31,7 @@ endfunction()
 # Compiler library: front end, semantic analysis, bytecode backend and VM (shared by the driver, LSP and tests).
 add_library(kuro_core STATIC
     src/support/diag.cpp
+    src/frontend/ast_clone.cpp
     src/frontend/lexer.cpp
     src/frontend/parser.cpp
     src/sema/types.cpp
