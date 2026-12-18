@@ -19,15 +19,18 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | Native backend: typed AST lowered to C++17 (typed temporaries preserve left-to-right evaluation; copy-on-write arrays/maps; shadow call stack for identical stack traces), compiled by the system C++ compiler; runtime headers embedded in `kuro` | `src/backend/cpp_emit.*`, `src/runtime/kuro_rt.hpp`, `src/driver/native.*` | `tests/run_conformance.py` |
 | Backend conformance suite: golden stdout/stderr/exit code checked on the VM and on native executables | `tests/conformance/` | CTest `backend_conformance` |
 | AddressSanitizer + UBSan CI job | `.github/workflows/ci.yml` | CI |
-| `kuro` driver: `new`, `run`, `check`, `test`, `doc`, `compile`, `build`, `emit-cpp`, `fmt`, `lsp`, `disasm`, `version`, `help`; relative `import "file.kuro"` | `src/driver/*` | integration tests |
+| `kuro` driver: `new`, `run`, `check`, `test`, `doc`, `compile`, `build`, `emit-cpp`, `fmt`, `repl`, `doctor`, `lsp`, `disasm`, `version`, `help`; relative `import "file.kuro"` | `src/driver/*` | integration tests |
 | Formatter `kuro fmt` (`--check`, `--stdout`): token-based, keeps comments and line breaks, normalises indentation/spacing/blank lines/redundant `;`; refuses to write if re-lexing the output gives different tokens | `src/tools/format.*` | `tests/test_cli.py`; CI runs `kuro fmt --check` on the repo's `.kuro` files |
 | Projects: `kuro new <dir>` scaffolds `kuro.toml` + `src/main.kuro` (with a test) + `.gitignore` + README; `run`/`check`/`test`/`build`/`doc` without a file use the nearest `kuro.toml`'s entry; builds and docs go to `target/`. Manifest is a strict TOML subset with line-numbered errors; `[dependencies]` is rejected until the package manager exists | `src/driver/project.*` | `tests/test_cli.py` |
 | Documentation generator `kuro doc`: Markdown per source file from the checker's symbol table and `///` comments (signatures, fields, variants, methods, constant values; `_names` hidden) | `src/tools/docgen.*` | `tests/test_cli.py` |
+| REPL `kuro repl`: expressions print their value, declarations and bindings persist, errors (type or runtime) discard only the failing entry, multi-line input while brackets are open, `:type`, `:load`, `:show`, `:reset`; replays recorded `input()`/`write_file()` results instead of repeating them | `src/tools/repl.*`, `ReplayLog` in `src/runtime/vm.*` | `tests/test_cli.py` |
+| `kuro doctor`: platform, VM smoke test, C++ compiler discovery (`KURO_CXX`, `c++`, `g++`, `clang++`) with a native build-and-run smoke test, `kuro.toml` validity and entry type check; exit status 1 only for real problems | `src/driver/doctor.*` | `tests/test_cli.py` |
+| `kuro doc --html`: self-contained HTML pages (light/dark styles, anchors matching the Markdown table of contents) plus `index.html` | `src/tools/docgen.*` | `tests/test_cli.py` |
 | Language server `kuro lsp` (LSP 3.17 over stdio, incremental sync): diagnostics, hover with types and `///` docs, go-to-definition, references, rename (+ prepareRename), completion from the checker's scopes (locals in scope, members of the receiver's real type, builtins, auto-import of declarations in sibling files), signature help, document symbols, formatting, quick fixes (rename unused to `_x`, `let`→`var`, add import, did-you-mean) | `src/tools/lsp.*`, `src/support/json.*` | CTest `language_server` (`tests/test_lsp.py`, also run under ASan) |
 
 ## In progress
 
-- Tooling: REPL, `kuro doctor`, HTML output for `kuro doc`.
+- Tooling: a workspace index for the language server, a debug adapter.
 
 ## Planned (not implemented yet)
 
@@ -46,3 +49,8 @@ debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 - The typed AST is the only IR; there is no separate optimizing mid-level IR yet.
 - `.kbc` v1 files from the prototype are not readable by this toolchain (the format changed to v2; v3 only added instructions, so v2 files still load).
 - The formatter keeps the author's line breaks; it does not re-wrap long lines.
+- The REPL re-checks and re-runs the whole session for every entry (on a fresh VM), so each entry
+  costs as much as everything before it, and top-level names cannot be redeclared within a session.
+  Output of earlier entries is assumed to be deterministic: a prefix that prints `clock()` values can
+  make the REPL show a few characters of old output again. Runtime stack traces use line numbers of
+  the whole session, not of the entry.

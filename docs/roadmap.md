@@ -44,6 +44,7 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [ ] Project manifests, workspaces, and incremental builds.
 - [ ] Package manager with lockfile, checksums, caching, version resolution, and offline support.
 - [ ] Formatter, linter, test runner, coverage, documentation generator, and toolchain doctor.
+  (Done: formatter, lints, test runner, `kuro doc` with Markdown/HTML output, `kuro doctor`, REPL. Open: coverage.)
 - [ ] Language server with completion, diagnostics, navigation, refactoring, and code actions.
 - [ ] Debug adapter, profiler, benchmark harness, and crash reports.
 - [ ] Editor extensions and templates.

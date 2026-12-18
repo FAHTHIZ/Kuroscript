@@ -27,6 +27,10 @@ def run_in(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(BINARY), *map(str, args)], text=True, capture_output=True, check=False, cwd=cwd)
 
 
+def run_stdin(stdin: str, *args: str, cwd: pathlib.Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(BINARY), *map(str, args)], input=stdin, text=True, capture_output=True, check=False, cwd=cwd)
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
@@ -148,6 +152,19 @@ def main() -> int:
                        "#### Pair.sum", "Sum.", "const LIMIT: Int = 3"):
             require(needle in md, f"kuro doc output lacks {needle!r}:\n{md}")
         require("_private" not in md, "kuro doc documented a private declaration")
+        h = run_in(demo, "doc", "--html", "-o", "target/html")
+        html_dir = demo / "target" / "html"
+        require(h.returncode == 0 and (html_dir / "main.html").is_file() and (html_dir / "index.html").is_file(),
+                f"kuro doc --html failed: {h.stdout} {h.stderr}")
+        html = (html_dir / "main.html").read_text(encoding="utf-8")
+        for needle in ('<h3 id="add">add</h3>', "fn add(a: Int, b: Int) -&gt; Int", '<a href="#pair"><code>Pair</code></a>',
+                       "<li><code>a: Int</code> — First.</li>", '<a href="index.html">Index</a>'):
+            require(needle in html, f"kuro doc --html output lacks {needle!r}:\n{html}")
+        require('href="main.html"' in (html_dir / "index.html").read_text(encoding="utf-8"), "HTML index does not link the page")
+        doctor = run_in(demo, "doctor")
+        require("ok    bytecode VM" in doctor.stdout and "ok    project demo" in doctor.stdout and "type checks" in doctor.stdout,
+                f"kuro doctor output unexpected: {doctor.stdout} {doctor.stderr}")
+        require(doctor.returncode == (1 if "FAIL" in doctor.stdout else 0), "kuro doctor exit status does not match its report")
         if not os.environ.get("KURO_SKIP_NATIVE") and (os.environ.get("KURO_CXX") or any(shutil.which(c) for c in ("c++", "g++", "clang++"))):
             b = run_in(demo, "build")
             exe = demo / "target" / ("demo.exe" if os.name == "nt" else "demo")
@@ -157,6 +174,46 @@ def main() -> int:
         require(bad.returncode == 1 and "line 4" in bad.stderr and "not supported" in bad.stderr,
                 f"manifest error not reported: {bad.stderr}")
         require(run_in(root, "run").returncode == 1, "run without a file or project should fail")
+
+    # The REPL: values of expressions are printed, declarations persist, errors do not end the
+    # session, earlier output and input() prompts are not repeated, and exit() ends it.
+    session = run_stdin(
+        "let x = 40\n"
+        "x + 2\n"
+        "fn sq(n: Int) -> Int {\n    return n * n\n}\n"
+        "sq(3)\n"
+        "print(\"side effect\")\n"
+        "let name = input() ?? \"nobody\"\n"
+        "ada\n"
+        "\"hi {name}\"\n"
+        "undefined_name\n"
+        "[1, 2][9]\n"
+        "let x = 1\n"
+        ":type sq\n"
+        ":type [x]\n"
+        "var xs = [3, 1]\n"
+        "xs.push(2)\n"
+        "xs\n"
+        "xs.len()\n"
+        "exit(4)\n"
+        "print(\"unreachable\")\n",
+        "repl",
+    )
+    require(session.returncode == 4, f"repl exit code: {session.returncode} {session.stderr}")
+    require(session.stdout.splitlines() == ["42", "9", "side effect", "hi ada", "fn(Int) -> Int", "[Int]", "[3, 1, 2]", "3"],
+            f"unexpected repl output: {session.stdout!r} {session.stderr}")
+    require("unknown name 'undefined_name'" in session.stderr and "<repl>:1:1" in session.stderr,
+            f"repl did not report the type error relative to the entry: {session.stderr}")
+    require("out of bounds" in session.stderr, f"repl did not report the runtime error: {session.stderr}")
+    require("already declared" in session.stderr and ":reset" in session.stderr, f"repl redeclaration note missing: {session.stderr}")
+    with tempfile.TemporaryDirectory() as repl_dir:
+        lib = pathlib.Path(repl_dir) / "lib.kuro"
+        lib.write_text("fn twice(n: Int) -> Int { return 2 * n }\n", encoding="utf-8")
+        loaded = run_stdin(":load lib.kuro\ntwice(21)\n:reset\ntwice(1)\n:bogus\n", "repl", cwd=pathlib.Path(repl_dir))
+        require(loaded.returncode == 0 and loaded.stdout.splitlines() == ["loaded lib.kuro", "42", "cleared"],
+                f"repl :load/:reset failed: {loaded.stdout!r} {loaded.stderr}")
+        require("unknown name 'twice'" in loaded.stderr and "unknown command ':bogus'" in loaded.stderr,
+                f"repl :reset did not forget declarations: {loaded.stderr}")
 
     version = run("version")
     require(version.returncode == 0 and "KuroScript" in version.stdout, "version command failed")

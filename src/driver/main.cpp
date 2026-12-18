@@ -1,6 +1,7 @@
 // The `kuro` command-line driver.
 #include "backend/bytecode.hpp"
 #include "backend/codegen.hpp"
+#include "driver/doctor.hpp"
 #include "driver/native.hpp"
 #include "driver/pipeline.hpp"
 #include "driver/project.hpp"
@@ -8,6 +9,7 @@
 #include "tools/docgen.hpp"
 #include "tools/format.hpp"
 #include "tools/lsp.hpp"
+#include "tools/repl.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -21,6 +23,10 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#define KURO_ISATTY(fd) _isatty(fd)
+#else
+#include <unistd.h>
+#define KURO_ISATTY(fd) isatty(fd)
 #endif
 
 #ifndef KURO_VERSION
@@ -44,7 +50,11 @@ void usage(std::ostream& out) {
            "                                             Compile to a native executable (via C++17)\n"
            "  kuro emit-cpp <file.kuro> [-o <dir>]       Write the generated C++ and runtime headers\n"
            "  kuro fmt [--check|--stdout] [paths...]     Format .kuro files in place (default: .)\n"
+           "  kuro repl [--quiet]                        Interactive read-eval-print loop on the VM\n"
+           "  kuro doc [file.kuro] [-o <dir>] [--html]   Write API docs (Markdown, or HTML with an index)\n"
+           "  kuro new <dir>                             Create a project with kuro.toml\n"
            "  kuro lsp                                   Run the language server on stdin/stdout\n"
+           "  kuro doctor                                Check the toolchain, C++ compiler and project\n"
            "  kuro disasm <file.kbc|file.kuro>           Print bytecode in readable form\n"
            "\n"
            "Inside a project, `run`, `check`, `test`, `build` and `doc` may omit the file: they use the\n"
@@ -335,8 +345,10 @@ int cmd_new(const std::vector<std::string>& args) {
 
 int cmd_doc(const std::vector<std::string>& args) {
     std::string input, dir;
+    bool html = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "-o" && i + 1 < args.size()) dir = args[++i];
+        else if (args[i] == "--html") html = true;
         else if (input.empty() && !args[i].empty() && args[i][0] != '-') input = args[i];
         else { usage(std::cerr); return kUsage; }
     }
@@ -361,18 +373,27 @@ int cmd_doc(const std::vector<std::string>& args) {
     std::filesystem::create_directories(dir, ec);
     if (ec) { std::cerr << "error: cannot create '" << dir << "': " << ec.message() << "\n"; return 1; }
     const auto pages = generate_docs(c);
+    const std::string ext = html ? ".html" : ".md";
     std::vector<std::string> written;
-    for (const auto& page : pages) {
-        std::string file = page.name + ".md";
-        // Distinct files can share a stem (a/util.kuro, b/util.kuro); keep names unique.
-        for (int n = 2; std::find(written.begin(), written.end(), file) != written.end(); ++n)
-            file = page.name + "-" + std::to_string(n) + ".md";
-        written.push_back(file);
+    auto write = [&](const std::string& file, const std::string& contents) {
         std::ofstream out(std::filesystem::path(dir) / file, std::ios::binary);
-        out << page.markdown;
-        if (!out) { std::cerr << "error: cannot write '" << dir << "/" << file << "'\n"; return 1; }
+        out << contents;
+        if (!out) { std::cerr << "error: cannot write '" << dir << "/" << file << "'\n"; return false; }
+        return true;
+    };
+    for (const auto& page : pages) {
+        std::string file = page.name + ext;
+        // Distinct files can share a stem (a/util.kuro, b/util.kuro); keep names unique. The
+        // index page name is reserved in HTML mode.
+        for (int n = 2; std::find(written.begin(), written.end(), file) != written.end() || (html && file == "index.html"); ++n)
+            file = page.name + "-" + std::to_string(n) + ext;
+        written.push_back(file);
+        if (!write(file, html ? markdown_to_html(page.markdown, page.name) : page.markdown)) return 1;
     }
-    std::cout << "wrote " << written.size() << " page" << (written.size() == 1 ? "" : "s") << " to " << dir << "\n";
+    if (html && !write("index.html", docs_index_html(pages, written))) return 1;
+    std::cout << "wrote " << written.size() << " page" << (written.size() == 1 ? "" : "s");
+    if (html) std::cout << " and index.html";
+    std::cout << " to " << dir << "\n";
     return 0;
 }
 
@@ -391,6 +412,16 @@ int main(int argc, char** argv) {
         if (cmd == "fmt") return cmd_fmt(args);
         if (cmd == "new") return cmd_new(args);
         if (cmd == "doc") return cmd_doc(args);
+        if (cmd == "repl") {
+            ReplOptions o;
+            o.interactive = KURO_ISATTY(0) != 0;
+            o.version = KURO_VERSION;
+            for (const auto& a : args) {
+                if (a == "--quiet" || a == "-q") o.interactive = false;
+                else { std::cerr << "error: unknown option '" << a << "'\n"; return kUsage; }
+            }
+            return run_repl(std::cin, o);
+        }
         if (cmd == "lsp") {
 #ifdef _WIN32
             _setmode(_fileno(stdin), _O_BINARY);
@@ -399,6 +430,10 @@ int main(int argc, char** argv) {
             return run_language_server(std::cin, std::cout);
         }
         if (cmd == "test") return cmd_test(args);
+        if (cmd == "doctor") {
+            if (!args.empty()) { usage(std::cerr); return kUsage; }
+            return run_doctor(KURO_VERSION);
+        }
         if (cmd == "build") return cmd_build(args);
         if (cmd == "emit-cpp") return cmd_emit_cpp(args);
         if (cmd == "version" || cmd == "--version" || cmd == "-V") { std::cout << "KuroScript " KURO_VERSION "\n"; return 0; }
