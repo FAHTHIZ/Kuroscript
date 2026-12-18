@@ -914,8 +914,10 @@ private:
                           int owner, bool is_enum, TypeP self_type, const std::vector<TypeP>& owner_params) {
         const TraitData td = traits_[static_cast<std::size_t>(tid)];
         Subst self_s{{td.self_param->decl, self_type}};
-        for (auto& [name, idx] : written) {
-            const auto it = std::find_if(td.methods.begin(), td.methods.end(), [&](const TraitMethod& m) { return m.name == name; });
+        for (const auto& entry : written) {
+            const std::string& name = entry.first;
+            const int idx = entry.second;
+            const auto it = std::find_if(td.methods.begin(), td.methods.end(), [&name](const TraitMethod& m) { return m.name == name; });
             const FnInfo f = P.fns[static_cast<std::size_t>(idx)];
             if (it == td.methods.end()) {
                 err(f.decl->name_span, "method '" + name + "' is not a member of trait '" + td.name + "'",
