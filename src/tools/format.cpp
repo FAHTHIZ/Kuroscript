@@ -20,7 +20,7 @@ bool expects_operand(Tok t) {
     switch (t) {
         case Tok::LParen: case Tok::LBracket: case Tok::LBrace: case Tok::Comma: case Tok::Colon:
         case Tok::Semicolon: case Tok::Arrow: case Tok::FatArrow: case Tok::QuestionQuestion:
-        case Tok::Plus: case Tok::Minus: case Tok::Star: case Tok::Slash: case Tok::Percent: case Tok::Bang:
+        case Tok::Plus: case Tok::Minus: case Tok::Star: case Tok::Slash: case Tok::Percent: case Tok::Bang: case Tok::Amp:
         case Tok::Eq: case Tok::EqEq: case Tok::BangEq: case Tok::Lt: case Tok::LtEq: case Tok::Gt: case Tok::GtEq:
         case Tok::PlusEq: case Tok::MinusEq: case Tok::StarEq: case Tok::SlashEq: case Tok::PercentEq:
         case Tok::DotDot: case Tok::DotDotEq:
@@ -240,8 +240,8 @@ FormatResult format_source(const std::string& source) {
         else if (is_close(t.type) && !stack.empty()) stack.pop_back();
 
         if (t.type != Tok::Comment) {
-            prev_unary = (t.type == Tok::Minus || t.type == Tok::Bang) &&
-                         (!prev_code || prev_code_ends || expects_operand(prev_code->type));
+            prev_unary = t.type == Tok::Amp || ((t.type == Tok::Minus || t.type == Tok::Bang) &&
+                         (!prev_code || prev_code_ends || expects_operand(prev_code->type)));
             prev_code = &t;
             prev_code_ends = ends[i];
         }

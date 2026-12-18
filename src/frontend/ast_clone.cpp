@@ -76,6 +76,8 @@ ExprP clone_expr(const Expr& e) {
     c->variant = e.variant;
     c->field_index = e.field_index;
     c->place_mutating = e.place_mutating;
+    c->by_ref = e.by_ref;
+    c->ref_span = e.ref_span;
     c->temp_slot = e.temp_slot;
     return c;
 }
@@ -114,6 +116,7 @@ std::unique_ptr<FnDecl> clone_fn(const FnDecl& f) {
         if (p.type) q.type = clone_type(*p.type);
         q.span = p.span;
         q.slot = p.slot;
+        q.is_var = p.is_var;
         c->params.push_back(std::move(q));
     }
     if (f.ret) c->ret = clone_type(*f.ret);

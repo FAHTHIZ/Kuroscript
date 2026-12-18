@@ -27,6 +27,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | `kuro doctor`: platform, VM smoke test, C++ compiler discovery (`KURO_CXX`, `c++`, `g++`, `clang++`) with a native build-and-run smoke test, `kuro.toml` validity and entry type check; exit status 1 only for real problems | `src/driver/doctor.*` | `tests/test_cli.py` |
 | `kuro doc --html`: self-contained HTML pages (light/dark styles, anchors matching the Markdown table of contents) plus `index.html` | `src/tools/docgen.*` | `tests/test_cli.py` |
 | Generics and traits: generic functions, structs, enums and methods with inference from arguments and the expected type; definition-checked bodies (type parameters are opaque and need bounds); built-in traits `Eq`, `Ord`, `Num`, `Key`, `Show`; user traits with required/provided/static methods and `Self`; `impl Trait for Type` (also for `Int`/`Float`/`Bool`/`String`); conditional `impl ... where T: Bound`; monomorphized before lowering, so both backends see only concrete code. Design: [docs/generics.md](docs/generics.md) | `src/sema/checker.cpp`, `src/sema/types.*`, `src/frontend/parser.cpp`, `src/frontend/ast_clone.cpp` | `tests/conformance/generics.kuro` (VM and native), front-end unit tests, `tests/test_cli.py`, `tests/test_lsp.py` |
+| Ownership: mutable value semantics (no references, so no cycles; reference counting with copy-on-write frees everything deterministically); `var` parameters passed as `&place` with value-result semantics, so callees mutate the caller's value in place without copying; compile-time law of exclusivity (overlapping `&` arguments or receiver rejected, exact types, mutable places only, no `var` functions as values). Bytecode v4 records `var` parameter slots (reads v2 and v3). Design: [docs/memory-model.md](docs/memory-model.md) | `src/sema/checker.cpp`, `src/backend/codegen.cpp`, `src/backend/cpp_emit.cpp`, `src/runtime/vm.cpp`, `src/backend/bytecode.*` | `tests/conformance/var_params.kuro`, `tests/conformance/error_var_param_index.kuro` (VM and native), front-end unit tests, `tests/test_cli.py` |
 | Language server `kuro lsp` (LSP 3.17 over stdio, incremental sync): diagnostics, hover with types and `///` docs, go-to-definition, references, rename (+ prepareRename), completion from the checker's scopes (locals in scope, members of the receiver's real type, builtins, auto-import of declarations in sibling files), signature help, document symbols, formatting, quick fixes (rename unused to `_x`, `let`→`var`, add import, did-you-mean) | `src/tools/lsp.*`, `src/support/json.*` | CTest `language_server` (`tests/test_lsp.py`, also run under ASan) |
 
 ## In progress
@@ -48,11 +49,14 @@ debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
   trait objects, supertraits, associated types or generic trait methods; `or`/`and` are keywords
   and cannot be method names. Methods added to primitive types by trait impls are not listed in
   `kuro doc` output. Monomorphization duplicates code per instance (see `docs/generics.md`).
+- Ownership: elements of one array always count as overlapping, so `swap(&xs[0], &xs[1])` is
+  rejected; there are no consuming (`sink`) parameters or last-use moves yet, so
+  `ys = f(ys)` still copies `ys` once per call. Reference counts are non-atomic.
 - Native enums store every variant's payload side by side (no union), trading memory for simplicity.
 
 - Deeply nested values are destroyed and printed recursively; extremely deep structures can exhaust the native stack.
 - The typed AST is the only IR; there is no separate optimizing mid-level IR yet.
-- `.kbc` v1 files from the prototype are not readable by this toolchain (the format changed to v2; v3 only added instructions, so v2 files still load).
+- `.kbc` v1 files from the prototype are not readable by this toolchain (the format changed to v2; v3 only added instructions and v4 only added `var` parameter slots, so v2 and v3 files still load).
 - The formatter keeps the author's line breaks; it does not re-wrap long lines.
 - The REPL re-checks and re-runs the whole session for every entry (on a fresh VM), so each entry
   costs as much as everything before it, and top-level names cannot be redeclared within a session.

@@ -105,7 +105,9 @@ Rendering, physics, editors, and asset tools should remain libraries or companio
 
 ## Open decisions
 
-1. Exact ownership and shared-reference model.
+1. ~~Exact ownership and shared-reference model.~~ Resolved: mutable value semantics without
+   first-class references; `var` parameters with a static law of exclusivity. See
+   [memory-model.md](memory-model.md).
 2. Integer overflow policy and checked-arithmetic defaults.
 3. Error syntax and resource-cleanup semantics.
 4. Module/package boundaries and package identity rules.

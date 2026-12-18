@@ -183,6 +183,7 @@ private:
     };
     std::map<int, GenericFn> gfns_;
     std::map<int, Names> fn_env_;
+    std::set<const Expr*> ref_ok_;       // `&` arguments that bind to `var` parameters
     std::set<int> quiet_fns_;            // synthesized declarations: no tooling records or lints
     std::map<int, int> inst_depth_;
     std::vector<int> worklist_;
@@ -801,7 +802,7 @@ private:
         for (std::size_t i = 0; i < f.params.size(); ++i) {
             if (!first) s += ", ";
             first = false;
-            s += f.decl->params[i].name + ": " + type_name(f.params[i]);
+            s += (f.decl->params[i].is_var ? "var " : "") + f.decl->params[i].name + ": " + type_name(f.params[i]);
         }
         s += ")";
         if (f.ret->kind != TK::Void) s += " -> " + type_name(f.ret);
@@ -902,7 +903,7 @@ private:
         for (std::size_t i = 0; i < m.params.size(); ++i) {
             if (!first) out += ", ";
             first = false;
-            out += m.decl->params[i].name + ": " + type_name(m.params[i]);
+            out += (m.decl->params[i].is_var ? "var " : "") + m.decl->params[i].name + ": " + type_name(m.params[i]);
         }
         out += ")";
         if (m.ret && m.ret->kind != TK::Void) out += " -> " + type_name(m.ret);
@@ -926,7 +927,8 @@ private:
             }
             bool same = f.has_self == it->has_self && f.self_mut == it->self_mut && f.params.size() == it->params.size() &&
                         f.decl->type_params.empty() && f.ret == subst(it->ret, self_s, f.decl->name_span);
-            for (std::size_t i = 0; same && i < f.params.size(); ++i) same = f.params[i] == subst(it->params[i], self_s, f.decl->name_span);
+            for (std::size_t i = 0; same && i < f.params.size(); ++i)
+                same = f.params[i] == subst(it->params[i], self_s, f.decl->name_span) && f.decl->params[i].is_var == it->decl->params[i].is_var;
             if (!same)
                 err(f.decl->name_span, "method '" + name + "' does not match its declaration in trait '" + td.name + "'",
                     "expected: " + trait_sig_text(*it, self_type) + " (with Self = " + type_name(self_type) + ")");
@@ -1271,7 +1273,7 @@ private:
         }
         for (std::size_t i = 0; i < f.params.size(); ++i) {
             auto& p = f.decl->params[i];
-            const int s = declare(p.name, f.params[i], false, p.span, true);
+            const int s = declare(p.name, f.params[i], p.is_var, p.span, true);
             p.slot = syms[static_cast<std::size_t>(s)].slot;
         }
         FnDecl* decl = f.decl;
@@ -1605,6 +1607,11 @@ private:
     TypeP set(Expr& e, TypeP t) { e.type = t; return t; }
 
     TypeP expr(Expr& e, TypeP expected) {
+        if (e.by_ref && !ref_ok_.count(&e)) {
+            err(e.ref_span, "'&' marks an argument for a 'var' parameter, and this parameter is not 'var'",
+                "remove the '&'; the value is passed as a copy");
+            ref_ok_.insert(&e); // report once
+        }
         if (ctx && ctx->const_ctx) {
             switch (e.kind) {
                 case Expr::Kind::Int: case Expr::Kind::Float: case Expr::Kind::Bool: case Expr::Kind::String:
@@ -1744,6 +1751,11 @@ private:
             }
             e.ref = RefKind::Function; e.ref_id = it->second;
             use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
+            if (has_var_params(f.decl)) {
+                err(e.span, "function '" + e.text + "' has 'var' parameters and cannot be used as a value",
+                    "call it directly, or wrap it in a closure that returns the new value");
+                return set(e, T.error_t());
+            }
             return set(e, T.fn(f.params, f.ret));
         }
         if (builtin_fns.count(e.text)) {
@@ -1840,13 +1852,89 @@ private:
             err(e.span, what + " expects " + std::to_string(want) + " argument" + (want == 1 ? "" : "s") + ", but " +
                             std::to_string(got) + (got == 1 ? " was" : " were") + " given");
     }
-    void check_args(Expr& e, const std::vector<TypeP>& params, const std::string& what, std::size_t offset = 0) {
+    void check_args(Expr& e, const std::vector<TypeP>& params, const std::string& what, std::size_t offset = 0,
+                    const FnDecl* decl = nullptr) {
         arity(e, e.args.size(), params.size(), what);
+        allow_refs(e, decl);
         for (std::size_t i = 0; i < e.args.size(); ++i) {
             TypeP want = i < params.size() ? params[i] : nullptr;
             TypeP got = expr(*e.args[i], want);
             if (want) require(*e.args[i], got, want, "argument " + std::to_string(i + 1 + offset) + " of " + what);
         }
+        check_refs(e, decl, params);
+    }
+
+    // ---- `var` parameters (see docs/memory-model.md)
+    static bool has_var_params(const FnDecl* d) {
+        if (!d) return false;
+        for (auto& p : d->params) if (p.is_var) return true;
+        return false;
+    }
+    void allow_refs(Expr& e, const FnDecl* d) {
+        if (!d) return;
+        for (std::size_t i = 0; i < e.args.size() && i < d->params.size(); ++i)
+            if (d->params[i].is_var) ref_ok_.insert(e.args[i].get());
+    }
+    // A storage location as a root symbol plus steps: field index, or -1 for an element.
+    struct Access { int root = -1; std::vector<int> steps; const Expr* e = nullptr; };
+    static bool access_of(const Expr& x, Access& a) {
+        switch (x.kind) {
+            case Expr::Kind::Ident: if (x.ref != RefKind::Local) return false; a.root = x.temp_slot; return true;
+            case Expr::Kind::Field: if (!access_of(*x.left, a)) return false; a.steps.push_back(x.field_index); return true;
+            case Expr::Kind::Index: if (!access_of(*x.left, a)) return false; a.steps.push_back(-1); return true;
+            default: return false;
+        }
+    }
+    // Two accesses overlap unless they part at different fields of the same struct. Elements
+    // of one array always overlap: indices are not known statically.
+    static bool overlaps(const Access& a, const Access& b) {
+        if (a.root != b.root) return false;
+        for (std::size_t i = 0; i < a.steps.size() && i < b.steps.size(); ++i) {
+            if (a.steps[i] == -1 || b.steps[i] == -1) return true;
+            if (a.steps[i] != b.steps[i]) return false;
+        }
+        return true;
+    }
+    // Checks the `&place` arguments of a call: they must match `var` parameters, be mutable
+    // places of exactly the parameter type, and not overlap each other or a `var self` receiver
+    // (the law of exclusivity).
+    void check_refs(Expr& e, const FnDecl* d, const std::vector<TypeP>& params) {
+        std::vector<Access> acc;
+        if (e.kind == Expr::Kind::MethodCall && e.place_mutating && e.left) {
+            Access a; a.e = e.left.get();
+            if (access_of(*e.left, a)) acc.push_back(std::move(a));
+        }
+        bool any = false;
+        for (std::size_t i = 0; i < e.args.size(); ++i) {
+            Expr& x = *e.args[i];
+            const bool is_var = d && i < d->params.size() && d->params[i].is_var;
+            if (!is_var) continue;
+            any = true;
+            const std::string pname = d->params[i].name;
+            if (!x.by_ref) {
+                err(x.span, "parameter '" + pname + "' is 'var', so the argument must be a place written with '&'",
+                    "write &" + std::string(x.kind == Expr::Kind::Ident ? x.text : "variable") + " to let the call modify it");
+                continue;
+            }
+            if (is_error(x.type)) continue;
+            if (!check_place(x, false)) continue;
+            if (i < params.size() && params[i] && !is_error(params[i]) && x.type != params[i]) {
+                err(x.span, "'var' parameter '" + pname + "' has type " + type_name(params[i]) + ", but this place has type " +
+                                type_name(x.type),
+                    "a 'var' argument must have exactly the parameter's type, because the call writes the value back");
+                continue;
+            }
+            Access a; a.e = &x;
+            if (access_of(x, a)) acc.push_back(std::move(a));
+        }
+        for (std::size_t i = 0; i < acc.size(); ++i)
+            for (std::size_t j = 0; j < i; ++j)
+                if (overlaps(acc[i], acc[j])) {
+                    err(acc[i].e->span, "overlapping mutable accesses in one call",
+                        "each '&' argument (and a 'var self' receiver) needs exclusive access; pass distinct variables or fields, or copy one first");
+                    break;
+                }
+        (void)any;
     }
 
     TypeP call(Expr& e, TypeP expected) {
@@ -1865,7 +1953,7 @@ private:
                         return set(e, r);
                     }
                     e.ref = RefKind::Function; e.ref_id = it->second;
-                    check_args(e, f.params, "'" + f.name + "'");
+                    check_args(e, f.params, "'" + f.name + "'", 0, f.decl);
                     return set(e, f.ret);
                 }
                 if (auto it = builtin_fns.find(callee.text); it != builtin_fns.end()) {
@@ -1966,8 +2054,14 @@ private:
         std::vector<TypeP> all = g.owner_params;
         all.insert(all.end(), g.own_params.begin(), g.own_params.end());
         bool ok = true;
+        allow_refs(e, f.decl);
         const TypeP ret = infer(items, f.ret, expected, all, preset, e.span, what, ok);
         if (!ok) return T.error_t();
+        {
+            std::vector<TypeP> ps;
+            for (TypeP pt : f.params) ps.push_back(subst(pt, preset, e.span));
+            check_refs(e, f.decl, ps);
+        }
         bool concrete = true;
         for (TypeP p : all) if (contains_param(preset[p->decl])) concrete = false;
         if (concrete) {
@@ -2094,7 +2188,7 @@ private:
             check_mutating_receiver(e);
             e.temp_slot = ctx->next_slot; ctx->next_slot += 8 + static_cast<int>(params.size());
         }
-        check_args(e, params, "'" + tname + "." + e.text + "'");
+        check_args(e, params, "'" + tname + "." + e.text + "'", 0, copy.decl);
         return subst(copy.ret, self, e.span);
     }
     Subst owner_preset(int fn, TypeP receiver) {
@@ -2201,7 +2295,7 @@ private:
                     e.temp_slot = ctx->next_slot; ctx->next_slot += 8 + static_cast<int>(f.params.size());
                 }
                 if (gfns_.count(idx)) return set(e, generic_call(e, idx, owner_preset(idx, rt), expected, "'" + f.qualified + "'"));
-                check_args(e, f.params, "'" + f.qualified + "'");
+                check_args(e, f.params, "'" + f.qualified + "'", 0, f.decl);
                 return set(e, f.ret);
             }
         }
@@ -2284,7 +2378,7 @@ private:
         }
         if (gfns_.count(idx)) return generic_call(e, idx, bare ? Subst{} : owner_preset(idx, ty), expected, "'" + f.qualified + "'");
         e.ref = RefKind::Function; e.ref_id = idx;
-        check_args(e, f.params, "'" + f.qualified + "'");
+        check_args(e, f.params, "'" + f.qualified + "'", 0, f.decl);
         return f.ret;
     }
 

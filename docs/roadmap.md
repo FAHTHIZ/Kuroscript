@@ -25,7 +25,8 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 
 ## Stage 2 — runtime and systems capabilities
 
-- [ ] Decide and prototype the memory/ownership model.
+- [x] Decide and prototype the memory/ownership model: mutable value semantics, `var` parameters, static exclusivity (`docs/memory-model.md`).
+- [ ] Ownership follow-ups: consuming parameters and last-use moves, reference-count elision in the IR, non-copyable resource types.
 - [ ] Add allocator APIs, arenas, collections, strings, and resource cleanup.
 - [ ] Add FFI, explicit layout, atomics, and SIMD in controlled low-level boundaries.
 - [ ] Add task primitives, structured concurrency, async I/O, and cancellation.

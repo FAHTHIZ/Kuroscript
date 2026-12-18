@@ -62,7 +62,9 @@ stack trace and exit with status 1.
   Generics with trait bounds (`fn largest<T: Ord>(xs: [T]) -> T?`), user traits and
   conditional `impl ... where T: Bound`, compiled by monomorphization
   (see [docs/generics.md](docs/generics.md)). Values have copy-on-write
-  value semantics; there is no garbage collector and no borrow checker.
+  value semantics; there is no garbage collector and no borrow checker: functions change a
+  caller's value through `var` parameters (`fn grow(var xs: [Int])`, called as `grow(&xs)`),
+  checked for exclusive access at compile time (see [docs/memory-model.md](docs/memory-model.md)).
 - **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
   verified bytecode format, and a native backend that emits C++17 and calls the system C++
   compiler (the approach Nim uses).

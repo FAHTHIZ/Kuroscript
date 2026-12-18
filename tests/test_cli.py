@@ -233,6 +233,35 @@ def main() -> int:
         ("struct B<T> {\n    v: T\n}\nfn main() {\n    let b: B<Int, Int> = B { v: 1 }\n    print(b)\n}\n", "expects 1 type argument, found 2"),
         ("struct P {\n    x: Int\n}\nimpl P {\n    fn or(self) {\n    }\n}\nfn main() {\n}\n", "expected a function name"),
     ]
+    var_param_errors = [
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var n = 1\n    bump(n)\n}\n", "must be a place written with '&'"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    let n = 1\n    bump(&n)\n}\n", "declared with 'let'"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var n = 1\n    two(&n, &n)\n}\n", "overlapping mutable accesses"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var xs = [1, 2]\n    two(&xs[0], &xs[1])\n}\n", "overlapping mutable accesses"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var n = 1\n    print(&n)\n}\n", "this parameter is not 'var'"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var n = 1\n    opt(&n)\n}\n", "has type Int?, but this place has type Int"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    let f = bump\n    print(1)\n}\n", "cannot be used as a value"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    let f = fn(var x: Int) => x\n}\n", "closure parameters cannot be 'var'"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var n = 1\n    let f = fn() => bump(&n)\n    f()\n}\n", "cannot modify captured variable 'n'"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var m = [\"a\": 1]\n    bump(&m[\"a\"])\n}\n", "map entries cannot be modified in place"),
+        ("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var p = P { x: 1, y: 2 }\n    two(&p.x, &p.y)\n    two(&p.x, &p.x)\n}\n", "overlapping mutable accesses"),
+    ]
+    with tempfile.TemporaryDirectory(prefix="kuro-var-params-") as directory:
+        source = pathlib.Path(directory) / "var_params.kuro"
+        for text, message in var_param_errors:
+            source.write_text(text, encoding="utf-8")
+            result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)
+            require(result.returncode != 0 and message in result.stderr,
+                    f"expected diagnostic {message!r}, got: {result.stderr}")
+        # a parse error inside a `while` condition must not disable struct literals afterwards
+        source.write_text("struct P {\n    x: Int\n}\nfn main() {\n    while let a = 1 {\n    }\n    let p = P { x: 1 }\n    print(p)\n}\n", encoding="utf-8")
+        result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)
+        require("1 error found" in result.stderr, f"parser recovery: {result.stderr}")
+        # disjoint fields of one struct may be passed together
+        source.write_text("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var p = P { x: 1, y: 1 }\n    two(&p.x, &p.y)\n    bump(&p.x)\n    print(p)\n}\n", encoding="utf-8")
+        result = subprocess.run([str(BINARY), "run", str(source)], capture_output=True, text=True, timeout=10, check=False)
+        require(result.returncode == 0 and result.stdout == "P { x: 2, y: 1 }\n", f"disjoint var arguments: {result.stdout}{result.stderr}")
+
     with tempfile.TemporaryDirectory(prefix="kuro-generics-") as directory:
         source = pathlib.Path(directory) / "generic.kuro"
         for text, message in generic_errors:

@@ -20,7 +20,7 @@ const char* tok_name(Tok t) {
         case Tok::Arrow: return "'->'"; case Tok::FatArrow: return "'=>'";
         case Tok::Question: return "'?'"; case Tok::QuestionQuestion: return "'?""?'";
         case Tok::Plus: return "'+'"; case Tok::Minus: return "'-'"; case Tok::Star: return "'*'";
-        case Tok::Slash: return "'/'"; case Tok::Percent: return "'%'"; case Tok::Bang: return "'!'";
+        case Tok::Slash: return "'/'"; case Tok::Percent: return "'%'"; case Tok::Bang: return "'!'"; case Tok::Amp: return "'&'";
         case Tok::Eq: return "'='"; case Tok::EqEq: return "'=='"; case Tok::BangEq: return "'!='";
         case Tok::Lt: return "'<'"; case Tok::LtEq: return "'<='"; case Tok::Gt: return "'>'"; case Tok::GtEq: return "'>='";
         case Tok::PlusEq: return "'+='"; case Tok::MinusEq: return "'-='"; case Tok::StarEq: return "'*='";
@@ -234,6 +234,7 @@ private:
             case '/': add(match('=') ? Tok::SlashEq : Tok::Slash); return;
             case '%': add(match('=') ? Tok::PercentEq : Tok::Percent); return;
             case '!': add(match('=') ? Tok::BangEq : Tok::Bang); return;
+            case '&': add(Tok::Amp); return;
             case '=':
                 if (match('>')) add(Tok::FatArrow);
                 else add(match('=') ? Tok::EqEq : Tok::Eq);

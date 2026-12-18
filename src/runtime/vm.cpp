@@ -338,7 +338,7 @@ void VM::execute(std::size_t stop) {
                     const FnObj* clo = keep.as<FnObj>();
                     if (clo->fn < 0 || static_cast<std::size_t>(clo->fn) >= M.functions.size()) bad_bytecode("function index");
                     const bc::Function& fn = M.functions[static_cast<std::size_t>(clo->fn)];
-                    if (fn.arity != in.a || fn.self_mut) bad_bytecode("closure arity mismatch");
+                    if (fn.arity != in.a || fn.self_mut || !fn.var_slots.empty()) bad_bytecode("closure arity mismatch");
                     // close the gap left by the callee so arguments sit on top of the caller's stack
                     Value* slot = sp - in.a - 1;
                     for (std::int32_t i = 0; i < in.a; ++i) slot[i] = std::move(slot[i + 1]);
@@ -363,13 +363,13 @@ void VM::execute(std::size_t stop) {
                     Value r = std::move(*--sp);
                     Frame& fr = frames_[cur];
                     while (sp > fr.stack_base) *--sp = Value();
-                    Value self;
-                    if (fr.fn->self_mut) self = std::move(L[0]);
-                    for (std::int32_t i = 0; i < fr.fn->num_locals; ++i) L[i] = Value();
-                    const bool self_mut = fr.fn->self_mut;
-                    frames_.pop_back();
                     *sp++ = std::move(r);
-                    if (self_mut) *sp++ = std::move(self);
+                    // `var self` and `var` parameters go back to the caller, which stores them
+                    // into the places it moved them out of (value-result passing).
+                    if (fr.fn->self_mut) *sp++ = std::move(L[0]);
+                    for (std::int32_t s : fr.fn->var_slots) *sp++ = std::move(L[s]);
+                    for (std::int32_t i = 0; i < fr.fn->num_locals; ++i) L[i] = Value();
+                    frames_.pop_back();
                     if (frames_.size() == stop) { sp_ = sp; return; }
                     cur = frames_.size() - 1;
                     code = frames_[cur].fn->code.data(); L = frames_[cur].locals; ip = frames_[cur].ip;

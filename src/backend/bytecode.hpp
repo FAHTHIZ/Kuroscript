@@ -12,7 +12,7 @@
 
 namespace kuro::bc {
 
-constexpr std::uint32_t kVersion = 3;
+constexpr std::uint32_t kVersion = 4;    // v4: functions list their `var` parameter slots
 constexpr std::uint32_t kMinVersion = 2; // v3 only added instructions
 
 #define KURO_OPCODES(X)                                                        \
@@ -106,6 +106,7 @@ struct Function {
     std::int32_t arity = 0;
     std::int32_t num_locals = 0;
     bool self_mut = false;          // returns its final `self` (slot 0) after the result
+    std::vector<std::int32_t> var_slots; // `var` parameters: returned (in order) after `self`
     std::int32_t file = 0;
     std::vector<std::int32_t> capture_slots; // closures: slots receiving captured values
     std::vector<Instr> code;

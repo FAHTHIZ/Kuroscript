@@ -64,6 +64,11 @@ private:
     int file_;
     DiagnosticBag& diags_;
     bool no_struct_literal_ = false;
+    struct RestoreFlag {
+        bool& flag;
+        bool value;
+        ~RestoreFlag() { flag = value; }
+    };
 
     const Token& peek(std::size_t ahead = 0) const {
         const std::size_t i = pos_ + ahead;
@@ -229,6 +234,11 @@ private:
                     continue;
                 }
                 Param p;
+                if (check(Tok::Var)) {
+                    const Span v = advance().span;
+                    if (is_lambda) diags_.error("parser", v, "closure parameters cannot be 'var'", "pass the value in and return the result instead");
+                    else p.is_var = true;
+                }
                 const Token& name = expect(Tok::Ident, "expected a parameter name");
                 p.name = name.text; p.span = name.span;
                 if (is_lambda && !check(Tok::Colon)) { f.params.push_back(std::move(p)); continue; }
@@ -416,6 +426,7 @@ private:
 
     ExprP condition() {
         const bool saved = no_struct_literal_;
+        const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
         no_struct_literal_ = true;
         auto e = expression();
         no_struct_literal_ = saved;
@@ -455,6 +466,7 @@ private:
                 s->name = name.text; s->name_span = name.span;
                 expect(Tok::In, "expected 'in' after the loop variable");
                 const bool saved = no_struct_literal_;
+                const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
                 no_struct_literal_ = true;
                 s->expr = expression();
                 if (match(Tok::DotDot) || match(Tok::DotDotEq)) {
@@ -630,10 +642,18 @@ private:
     std::vector<ExprP> call_args() {
         std::vector<ExprP> args;
         const bool saved = no_struct_literal_;
+        const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
         no_struct_literal_ = false;
         if (!check(Tok::RParen)) {
             do {
                 if (check(Tok::RParen)) break;
+                if (check(Tok::Amp)) {
+                    const Span amp = advance().span;
+                    ExprP a = expression();
+                    a->by_ref = true; a->ref_span = amp;
+                    args.push_back(std::move(a));
+                    continue;
+                }
                 args.push_back(expression());
             } while (match(Tok::Comma));
         }
@@ -672,6 +692,7 @@ private:
                 const Token& open = advance();
                 auto idx = make(Expr::Kind::Index, open.span);
                 const bool saved = no_struct_literal_;
+                const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
                 no_struct_literal_ = false;
                 idx->left = std::move(e);
                 idx->right = expression();
@@ -712,6 +733,7 @@ private:
             case Tok::LParen: {
                 advance();
                 const bool saved = no_struct_literal_;
+                const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
                 no_struct_literal_ = false;
                 auto e = expression();
                 no_struct_literal_ = saved;
@@ -748,6 +770,7 @@ private:
         expect(Tok::LBrace, "expected '{'");
         skip_implicit_semicolons();
         const bool saved = no_struct_literal_;
+        const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
         no_struct_literal_ = false;
         while (!check(Tok::RBrace) && !check(Tok::Eof)) {
             const Token& field = expect(Tok::Ident, "expected a field name in struct literal");
@@ -773,6 +796,7 @@ private:
             return make(Expr::Kind::Map, open.span);
         }
         const bool saved = no_struct_literal_;
+        const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
         no_struct_literal_ = false;
         auto e = make(Expr::Kind::Array, open.span);
         if (!check(Tok::RBracket)) {
@@ -808,6 +832,7 @@ private:
         parameters(*f, false, true);
         if (match(Tok::Arrow)) f->ret = type();
         const bool saved = no_struct_literal_;
+        const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
         no_struct_literal_ = false;
         if (check(Tok::FatArrow)) {
             const Token& arrow = advance();
@@ -871,6 +896,7 @@ private:
         expect(Tok::LBrace, "expected '{' after match subject");
         skip_semicolons();
         const bool saved = no_struct_literal_;
+        const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
         no_struct_literal_ = false;
         while (!check(Tok::RBrace) && !check(Tok::Eof)) {
             MatchArm arm;

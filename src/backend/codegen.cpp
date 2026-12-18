@@ -22,6 +22,8 @@ public:
         f.name = info.qualified.empty() ? info.name : info.qualified;
         f.arity = static_cast<std::int32_t>(info.params.size()) + (info.has_self ? 1 : 0);
         f.self_mut = info.self_mut;
+        for (std::size_t i = 0; i < info.decl->params.size(); ++i)
+            if (info.decl->params[i].is_var) f.var_slots.push_back(info.decl->params[i].slot);
         f.file = info.decl->span.file;
         if (info.is_template) {
             // Generic templates are never called; only their instances are lowered.
@@ -474,6 +476,7 @@ private:
             return;
         }
         if (e.ref == RefKind::Function) {
+            if (has_refs(e)) return call_with_places(e, nullptr, false);
             for (auto& a : e.args) expr(*a);
             at(e.span);
             emit(Op::Call, e.ref_id, static_cast<std::int32_t>(e.args.size()));
@@ -485,8 +488,43 @@ private:
         emit(Op::CallValue, static_cast<std::int32_t>(e.args.size()));
     }
 
+    static bool has_refs(const Expr& e) {
+        for (auto& a : e.args) if (a->by_ref) return true;
+        return false;
+    }
+    // Value-result passing for `&place` arguments (and a `var self` receiver): evaluate the
+    // receiver, every argument and every place's index keys left to right, then move each place
+    // out of its storage (so the callee holds the only reference and mutates without copying),
+    // call, and store the returned values back. Overlapping places are rejected by the checker.
+    void call_with_places(Expr& e, Expr* receiver, bool receiver_place) {
+        std::int32_t rp = -1;
+        if (receiver) {
+            if (receiver_place) rp = place(*receiver);
+            else expr(*receiver);
+        }
+        struct Arg { bool place; std::int32_t id; };
+        std::vector<Arg> args;
+        for (auto& a : e.args) {
+            if (a->by_ref) { args.push_back({true, place(*a)}); continue; }
+            expr(*a);
+            const std::int32_t t = temp();
+            emit(Op::Store, t);
+            args.push_back({false, t});
+        }
+        at(e.span);
+        if (rp >= 0) emit(Op::PlaceTake, rp);
+        for (auto& a : args) emit(a.place ? Op::PlaceTake : Op::Load, a.id);
+        emit(Op::Call, e.ref_id, static_cast<std::int32_t>(e.args.size()) + (receiver ? 1 : 0));
+        for (auto it = args.rbegin(); it != args.rend(); ++it)
+            if (it->place) emit(Op::PlaceSet, it->id);
+        if (rp >= 0) emit(Op::PlaceSet, rp);
+    }
+
     void method_call(Expr& e) {
         const auto argc = static_cast<std::int32_t>(e.args.size());
+        if (e.left->ref == RefKind::Type && e.ref != RefKind::Builtin && has_refs(e)) return call_with_places(e, nullptr, false);
+        if (e.ref == RefKind::Function && e.left->ref != RefKind::Type && has_refs(e))
+            return call_with_places(e, e.left.get(), e.place_mutating);
         if (e.left->ref == RefKind::Type) { // static method
             for (auto& a : e.args) expr(*a);
             at(e.span);
