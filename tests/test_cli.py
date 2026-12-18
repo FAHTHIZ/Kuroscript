@@ -253,6 +253,26 @@ def main() -> int:
             result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)
             require(result.returncode != 0 and message in result.stderr,
                     f"expected diagnostic {message!r}, got: {result.stderr}")
+        # the `?` operator (docs/error-handling.md)
+        pre = "fn f() -> Result<Int, String> {\n    return Ok(1)\n}\nfn o() -> Int? {\n    return 1\n}\n"
+        try_errors = [
+            (pre + "let x = f()?\nprint(x)\n", "cannot be used at the top level of a script"),
+            (pre + "fn g() -> Result<Int, Int> {\n    return Ok(f()?)\n}\n", "cannot propagate an error of type String"),
+            (pre + "fn g() -> Int {\n    return f()?\n}\n", "requires the enclosing function to return a Result"),
+            (pre + "fn g() -> Int {\n    return o()?\n}\n", "requires the enclosing function to return an optional"),
+            (pre + "let h = fn() {\n    return o()?\n}\nprint(h())\n", "needs the closure's return type to be declared"),
+            (pre + "fn g() -> Int? {\n    let x = 3\n    return x?\n}\n", "requires a Result or an optional value, found Int"),
+            (pre + "let r = Ok(3)\nprint(r)\n", "cannot infer type parameter 'E'"),
+        ]
+        for text, message in try_errors:
+            source.write_text(text, encoding="utf-8")
+            result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)
+            require(result.returncode != 0 and message in result.stderr,
+                    f"expected diagnostic {message!r}, got: {result.stderr}")
+        # a program's own `Result` replaces the prelude's
+        source.write_text("struct Result {\n    v: Int\n}\nprint(Result { v: 2 }.v)\n", encoding="utf-8")
+        result = subprocess.run([str(BINARY), "run", str(source)], capture_output=True, text=True, timeout=10, check=False)
+        require(result.returncode == 0 and result.stdout == "2\n", f"user Result: {result.stdout}{result.stderr}")
         # a parse error inside a `while` condition must not disable struct literals afterwards
         source.write_text("struct P {\n    x: Int\n}\nfn main() {\n    while let a = 1 {\n    }\n    let p = P { x: 1 }\n    print(p)\n}\n", encoding="utf-8")
         result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)

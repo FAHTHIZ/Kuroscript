@@ -32,4 +32,8 @@ void compile_source(Compilation& c, const std::string& path, const std::string& 
 
 std::vector<std::string> file_names(const Compilation& c);
 
+// True for sources built into the compiler (the prelude): they have no file on disk, so
+// tools neither document them as user code nor offer to navigate into or rename them.
+bool is_builtin_source(const Compilation& c, int file);
+
 } // namespace kuro

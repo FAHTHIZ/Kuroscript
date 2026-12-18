@@ -29,6 +29,16 @@ function(kuro_warnings target)
 endfunction()
 
 # Compiler library: front end, semantic analysis, bytecode backend and VM (shared by the driver, LSP and tests).
+# The prelude (src/prelude/*.kuro) is compiled with every program, so it is embedded in the core library.
+set(KURO_PRELUDE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/prelude.kuro)
+set(KURO_PRELUDE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_prelude.cpp)
+add_custom_command(
+    OUTPUT ${KURO_PRELUDE_EMBEDDED}
+    COMMAND ${CMAKE_COMMAND} -DOUT=${KURO_PRELUDE_EMBEDDED} "-DINPUTS=${KURO_PRELUDE_SOURCES}" -DNS=prelude_files -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${KURO_PRELUDE_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    COMMENT "Embedding the prelude"
+    VERBATIM)
+
 add_library(kuro_core STATIC
     src/support/diag.cpp
     src/frontend/ast_clone.cpp
@@ -47,6 +57,7 @@ add_library(kuro_core STATIC
     src/support/json.cpp
     src/runtime/vm.cpp
     src/driver/pipeline.cpp
+    ${KURO_PRELUDE_EMBEDDED}
 )
 target_include_directories(kuro_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 kuro_warnings(kuro_core)

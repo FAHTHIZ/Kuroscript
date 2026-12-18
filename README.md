@@ -65,6 +65,9 @@ stack trace and exit with status 1.
   value semantics; there is no garbage collector and no borrow checker: functions change a
   caller's value through `var` parameters (`fn grow(var xs: [Int])`, called as `grow(&xs)`),
   checked for exclusive access at compile time (see [docs/memory-model.md](docs/memory-model.md)).
+  Errors are values: a built-in `Result<T, E>` plus a postfix `?` that propagates an `Err` (or a
+  missing optional) to the caller, with no exceptions or unwinding
+  (see [docs/error-handling.md](docs/error-handling.md)).
 - **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
   verified bytecode format, and a native backend that emits C++17 and calls the system C++
   compiler (the approach Nim uses).
@@ -79,7 +82,7 @@ stack trace and exit with status 1.
   (and compares the output where one is shown).
 
 Not implemented yet (planned, see [docs/roadmap.md](docs/roadmap.md)): trait objects,
-error-handling types, async and structured concurrency, FFI, reflection, a package manager,
+automatic error conversion, async and structured concurrency, FFI, reflection, a package manager,
 a debugger, a WebAssembly backend and self-hosting.
 
 ## Build
@@ -121,7 +124,7 @@ CPython's range, faster on some programs and slower on call-heavy ones.
 
 ## Documentation
 
-[Language design](docs/language-design.md) · [Architecture](docs/architecture.md) ·
+[Language design](docs/language-design.md) · [Architecture](docs/architecture.md) · [Error handling](docs/error-handling.md) ·
 [Research notes](docs/research-notes.md) · [Roadmap](docs/roadmap.md) · [Status](STATUS.md)
 
 Feature claims must be backed by implementation, tests and documentation. A large feature

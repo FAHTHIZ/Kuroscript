@@ -1,0 +1,6 @@
+contents of a.txt
+--- stderr
+panic: called unwrap() on an error: no file name given
+  at Result<String, String>.unwrap (<prelude>/prelude.kuro:83)
+  at <script> (error_unwrap.kuro:8)
+--- exit 1

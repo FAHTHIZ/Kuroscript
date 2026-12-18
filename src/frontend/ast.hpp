@@ -81,7 +81,8 @@ struct FnDecl;
 struct Expr {
     enum class Kind {
         Int, Float, String, Interp, Bool, Null, Ident, Unary, Binary, Logical, Coalesce,
-        Call, MethodCall, Field, Index, Array, Map, StructLit, Lambda, Match, If, EnumCase
+        Call, MethodCall, Field, Index, Array, Map, StructLit, Lambda, Match, If, EnumCase,
+        Try // postfix '?': propagate an Err / null to the caller
     };
     Kind kind = Kind::Int;
     Span span;

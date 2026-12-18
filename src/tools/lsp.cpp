@@ -449,7 +449,9 @@ private:
         if (!doc.semantic) return Value();
         const int d = symbol_at(*doc.semantic, location(doc.text, pos));
         if (d < 0) return Value();
-        return location_value(*doc.semantic, doc.semantic->program->defs[static_cast<std::size_t>(d)].span, doc);
+        const Span& def = doc.semantic->program->defs[static_cast<std::size_t>(d)].span;
+        if (is_builtin_source(*doc.semantic, def.file)) return Value(); // the prelude has no file to open
+        return location_value(*doc.semantic, def, doc);
     }
 
     std::vector<Span> occurrences(const Compilation& c, int def, bool include_decl) {
@@ -457,6 +459,7 @@ private:
         if (include_decl) out.push_back(c.program->defs[static_cast<std::size_t>(def)].span);
         for (auto& u : c.program->uses)
             if (u.def == def) out.push_back(u.span);
+        out.erase(std::remove_if(out.begin(), out.end(), [&](const Span& s) { return is_builtin_source(c, s.file); }), out.end());
         std::sort(out.begin(), out.end(), [](const Span& a, const Span& b) {
             return std::tie(a.file, a.line, a.col) < std::tie(b.file, b.line, b.col);
         });
@@ -481,6 +484,7 @@ private:
         const Location at = location(doc.text, pos);
         const int d = symbol_at(*doc.semantic, at);
         if (d < 0) return Value();
+        if (is_builtin_source(*doc.semantic, doc.semantic->program->defs[static_cast<std::size_t>(d)].span.file)) return Value();
         for (auto& s : occurrences(*doc.semantic, d, true))
             if (s.file == 0 && span_contains(s, at)) return range(doc.text, s.line, s.col, s.len);
         return Value();
@@ -493,6 +497,8 @@ private:
         if (!valid) throw std::runtime_error("'" + new_name + "' is not a valid identifier");
         const int d = symbol_at(*doc.semantic, location(doc.text, pos));
         if (d < 0) return Value();
+        if (is_builtin_source(*doc.semantic, doc.semantic->program->defs[static_cast<std::size_t>(d)].span.file))
+            throw std::runtime_error("built-in prelude declarations cannot be renamed");
         Value changes = Value::object();
         std::map<std::string, Value> by_uri;
         for (auto& s : occurrences(*doc.semantic, d, true)) {

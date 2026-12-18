@@ -1,0 +1,8 @@
+// unwrap() on an Err panics with the error; the trace names the prelude method.
+fn load(name: String) -> Result<String, String> {
+    if name == "" { return Err("no file name given") }
+    return Ok("contents of {name}")
+}
+
+print(load("a.txt").unwrap())
+print(load("").unwrap())
