@@ -1,0 +1,66 @@
+// String helpers every program can use without an import. They are compiled into a program only
+// when one of its files mentions their name, and a program's own function with the same name
+// replaces it. They never call each other, so replacing one never changes another.
+
+/// `s` padded on the left with `fill` (usually one character) until it is at least `width`
+/// code points long. Right-aligns numbers in tables: `pad_left(str(42), 5, " ")` is `"   42"`.
+fn pad_left(s: String, width: Int, fill: String) -> String {
+    if fill.len() == 0 { return s }
+    var out = s
+    while out.len() < width {
+        out = fill + out
+    }
+    return out
+}
+
+/// `s` padded on the right with `fill` until it is at least `width` code points long.
+fn pad_right(s: String, width: Int, fill: String) -> String {
+    if fill.len() == 0 { return s }
+    var out = s
+    while out.len() < width {
+        out = out + fill
+    }
+    return out
+}
+
+/// The lines of `s`, without their line endings ("\n" or "\r\n"). A final line ending does not
+/// add an empty last line, and an empty string has no lines.
+fn lines(s: String) -> [String] {
+    var out: [String] = []
+    if s.len() == 0 { return out }
+    for line in s.split("\n") {
+        if line.ends_with("\r") {
+            out.push(line.slice(0, line.len() - 1))
+        } else {
+            out.push(line)
+        }
+    }
+    if s.ends_with("\n") { out.pop() }
+    return out
+}
+
+/// The words of `s`: the runs of characters between spaces, tabs and line breaks.
+fn words(s: String) -> [String] {
+    var out: [String] = []
+    var word = ""
+    for ch in s.chars() {
+        if ch == " " or ch == "\t" or ch == "\n" or ch == "\r" {
+            if word.len() > 0 {
+                out.push(word)
+                word = ""
+            }
+        } else {
+            word = word + ch
+        }
+    }
+    if word.len() > 0 { out.push(word) }
+    return out
+}
+
+/// True when `s` is empty or holds only spaces, tabs and line breaks.
+fn is_blank(s: String) -> Bool {
+    for ch in s.chars() {
+        if ch != " " and ch != "\t" and ch != "\n" and ch != "\r" { return false }
+    }
+    return true
+}

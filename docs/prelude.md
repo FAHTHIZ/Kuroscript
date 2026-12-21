@@ -7,6 +7,8 @@ same code as before.
 
 - `prelude.kuro`: `Result<T, E>` and its methods. See [error-handling.md](error-handling.md).
 - `arrays.kuro`: the array helpers below.
+- `strings.kuro`: the string helpers below. They aren't generic, so a program includes one only
+  when one of its files mentions its name.
 
 ## Array helpers
 
@@ -41,6 +43,34 @@ true
 1
 [72, 95, 64, 88]
 [[72, 95], [64, 95], [88]]
+```
+
+## String helpers
+
+| Function | Returns |
+|---|---|
+| `pad_left(s, width, fill)` / `pad_right(s, width, fill)` | `s` with `fill` added on the left / right until it is at least `width` code points long |
+| `lines(s)` | the lines of `s` without `\n` or `\r\n`; a final line ending adds no empty line |
+| `words(s)` | the runs of characters between spaces, tabs and line breaks |
+| `is_blank(s)` | whether `s` is empty or only spaces, tabs and line breaks |
+
+```kuro
+for row in [["apples", "3"], ["figs", "140"]] {
+    print(pad_right(row[0], 8, ".") + pad_left(row[1], 5, " "))
+}
+print(words("  the quick\tbrown  fox "))
+print(lines("one\r\ntwo\n").len())
+print(is_blank(" \t"))
+```
+
+Output:
+
+```text
+apples..    3
+figs....  140
+["the", "quick", "brown", "fox"]
+2
+true
 ```
 
 ## Your names win

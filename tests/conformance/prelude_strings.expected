@@ -1,0 +1,19 @@
+apples..    3
+kiwis...   12
+figs....  140
+long already
+x
+4
+[first line]
+[second line]
+[]
+[fourth]
+0
+1
+the|quick|brown|fox
+0
+true
+true
+false
+--- stderr
+--- exit 0

@@ -3,6 +3,7 @@
 #include "frontend/parser.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -39,7 +40,21 @@ static std::string normalize(const std::string& p) {
 // whole prelude module is then left out. A program's own function or constant with the name of
 // a prelude function replaces just that function. Either way user code is never broken by a new
 // prelude name. Prelude functions therefore never call each other.
+// True when `word` occurs in `text` as a whole identifier (a conservative "might be used").
+static bool mentions(const std::string& text, const std::string& word) {
+    auto ident = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
+    for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+        const bool left = at == 0 || !ident(text[at - 1]);
+        const bool right = at + word.size() >= text.size() || !ident(text[at + word.size()]);
+        if (left && right) return true;
+    }
+    return false;
+}
+
 static void add_prelude(Compilation& c) {
+    // Copies: adding the prelude's own sources below may move the stored texts.
+    std::vector<std::string> user_texts;
+    for (auto& m : c.program->modules) user_texts.push_back(c.sources.get(m->file).text);
     std::set<std::string> user_types;
     std::set<std::string> user_values;
     for (auto& m : c.program->modules) {
@@ -59,7 +74,15 @@ static void add_prelude(Compilation& c) {
         for (auto& s : module->structs) clash = clash || user_types.count(s->name) > 0;
         if (clash) continue;
         auto& fns = module->functions;
-        fns.erase(std::remove_if(fns.begin(), fns.end(), [&](const auto& f) { return user_values.count(f->name) > 0; }),
+        // Non-generic functions would be compiled into every program, so they are kept only when
+        // some user file mentions their name. Generic ones cost nothing until instantiated.
+        auto unused = [&](const std::string& name) {
+            return std::none_of(user_texts.begin(), user_texts.end(), [&](const std::string& t) { return mentions(t, name); });
+        };
+        fns.erase(std::remove_if(fns.begin(), fns.end(),
+                                 [&](const auto& f) {
+                                     return user_values.count(f->name) > 0 || (f->type_params.empty() && unused(f->name));
+                                 }),
                   fns.end());
         c.program->modules.push_back(std::move(module));
     }

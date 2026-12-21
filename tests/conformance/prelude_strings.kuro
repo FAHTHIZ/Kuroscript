@@ -1,0 +1,26 @@
+// The string helpers of the prelude.
+
+fn main() {
+    for row in [["apples", "3"], ["kiwis", "12"], ["figs", "140"]] {
+        print(pad_right(row[0], 8, ".") + pad_left(row[1], 5, " "))
+    }
+    print(pad_left("long already", 4, "*"))
+    print(pad_left("x", 3, ""))
+
+    let text = "first line\r\nsecond line\n\nfourth\n"
+    let ls = lines(text)
+    print(ls.len())
+    for l in ls {
+        print("[" + l + "]")
+    }
+    print(lines("").len())
+    print(lines("no newline").len())
+
+    let ws = words("  the quick\tbrown \n fox  ")
+    print(ws.join("|"))
+    print(words("   ").len())
+
+    print(is_blank(""))
+    print(is_blank(" \t\r\n"))
+    print(is_blank("  a "))
+}
