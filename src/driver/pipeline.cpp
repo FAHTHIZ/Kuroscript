@@ -2,6 +2,7 @@
 
 #include "frontend/parser.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -34,14 +35,19 @@ static std::string normalize(const std::string& p) {
 }
 
 // The prelude is parsed like any other module and appended last, after the user's modules.
-// A program that declares its own type with a prelude name keeps its own declaration: the
-// whole prelude module is then left out, so user code is never broken by a new prelude name.
+// A program that declares its own type with a prelude name keeps its own declaration: that
+// whole prelude module is then left out. A program's own function or constant with the name of
+// a prelude function replaces just that function. Either way user code is never broken by a new
+// prelude name. Prelude functions therefore never call each other.
 static void add_prelude(Compilation& c) {
     std::set<std::string> user_types;
+    std::set<std::string> user_values;
     for (auto& m : c.program->modules) {
         for (auto& s : m->structs) user_types.insert(s->name);
         for (auto& e : m->enums) user_types.insert(e->name);
         for (auto& t : m->traits) user_types.insert(t->name);
+        for (auto& f : m->functions) user_values.insert(f->name);
+        for (auto& k : m->consts) user_values.insert(k->name);
     }
     for (std::size_t i = 0; i < prelude_files::file_count; ++i) {
         const auto& f = prelude_files::files[i];
@@ -51,7 +57,11 @@ static void add_prelude(Compilation& c) {
         bool clash = false;
         for (auto& e : module->enums) clash = clash || user_types.count(e->name) > 0;
         for (auto& s : module->structs) clash = clash || user_types.count(s->name) > 0;
-        if (!clash) c.program->modules.push_back(std::move(module));
+        if (clash) continue;
+        auto& fns = module->functions;
+        fns.erase(std::remove_if(fns.begin(), fns.end(), [&](const auto& f) { return user_values.count(f->name) > 0; }),
+                  fns.end());
+        c.program->modules.push_back(std::move(module));
     }
 }
 

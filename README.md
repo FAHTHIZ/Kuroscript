@@ -68,6 +68,8 @@ stack trace and exit with status 1.
   Errors are values: a built-in `Result<T, E>` plus a postfix `?` that propagates an `Err` (or a
   missing optional) to the caller, with no exceptions or unwinding
   (see [docs/error-handling.md](docs/error-handling.md)).
+  Array helpers such as `fold`, `any`, `find`, `max_of`, `unique` and `chunks` come with every
+  program, and your own function with the same name wins (see [docs/prelude.md](docs/prelude.md)).
 - **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
   verified bytecode format, and a native backend that emits C++17 and calls the system C++
   compiler (the approach Nim uses).

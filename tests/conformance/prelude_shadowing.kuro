@@ -1,0 +1,10 @@
+// A program's own function or constant replaces the prelude function with that name;
+// locals may reuse prelude names too.
+fn find(name: String) -> Int { return name.len() }
+const unique = 7
+let all = [1, 2]
+let any = all.len()
+print(find("hello"))
+print(unique)
+print(any)
+print(count_if(all, fn(x: Int) -> Bool { return x > 1 }))

@@ -1,0 +1,17 @@
+// Array helpers from the prelude (src/prelude/arrays.kuro).
+let xs = [3, 1, 4, 1, 5, 9, 2, 6]
+print(fold(xs, 0, fn(a: Int, x: Int) -> Int { return a + x }))
+print(any(xs, fn(x: Int) -> Bool { return x > 8 }))
+print(all(xs, fn(x: Int) -> Bool { return x > 0 }))
+print(find(xs, fn(x: Int) -> Bool { return x > 4 }) ?? -1)
+print(position(xs, fn(x: Int) -> Bool { return x == 9 }) ?? -1)
+print(count_if(xs, fn(x: Int) -> Bool { return x % 2 == 1 }))
+print(min_of(xs) ?? 0)
+print(max_of(["pear", "apple", "zoo"]) ?? "")
+print(flat_map([1, 2, 3], fn(x: Int) -> [Int] { return [x, x * 10] }))
+print(unique(xs))
+print(chunks(xs, 3))
+print(zip_with([1, 2, 3], ["a", "b"], fn(n: Int, s: String) -> String { return "{s}{n}" }))
+let empty: [Int] = []
+print(min_of(empty) ?? -1)
+print(all(empty, fn(x: Int) -> Bool { return false }))

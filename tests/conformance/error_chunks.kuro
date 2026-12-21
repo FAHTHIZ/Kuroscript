@@ -1,0 +1,4 @@
+// chunks() with a size that is not positive panics with a stack trace.
+let xs = [1, 2, 3]
+print(chunks(xs, 2))
+print(chunks(xs, 0))

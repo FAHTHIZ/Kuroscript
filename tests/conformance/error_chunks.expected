@@ -1,0 +1,6 @@
+[[1, 2], [3]]
+--- stderr
+panic: chunks: size must be positive, got 0
+  at chunks<Int> (<prelude>/arrays.kuro:107)
+  at <script> (error_chunks.kuro:4)
+--- exit 1

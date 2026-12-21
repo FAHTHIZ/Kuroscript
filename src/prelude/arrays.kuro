@@ -1,0 +1,131 @@
+// Array helpers every program can use without an import. Each one is generic, so it costs
+// nothing unless a program calls it, and a program's own function with the same name replaces
+// it. They never call each other, so replacing one never changes another.
+
+/// Combines the elements from first to last: starts from `initial` and replaces it with
+/// `step(acc, x)` for each element `x`.
+fn fold<T, U>(xs: [T], initial: U, step: fn(U, T) -> U) -> U {
+    var acc = initial
+    for x in xs {
+        acc = step(acc, x)
+    }
+    return acc
+}
+
+/// True when `check` holds for at least one element; stops at the first one.
+fn any<T>(xs: [T], check: fn(T) -> Bool) -> Bool {
+    for x in xs {
+        if check(x) { return true }
+    }
+    return false
+}
+
+/// True when `check` holds for every element (and for an empty array); stops at the first miss.
+fn all<T>(xs: [T], check: fn(T) -> Bool) -> Bool {
+    for x in xs {
+        if !check(x) { return false }
+    }
+    return true
+}
+
+/// The first element `check` holds for, or null.
+fn find<T>(xs: [T], check: fn(T) -> Bool) -> T? {
+    for x in xs {
+        if check(x) { return x }
+    }
+    return null
+}
+
+/// The index of the first element `check` holds for, or null.
+fn position<T>(xs: [T], check: fn(T) -> Bool) -> Int? {
+    var i = 0
+    for x in xs {
+        if check(x) { return i }
+        i += 1
+    }
+    return null
+}
+
+/// How many elements `check` holds for.
+fn count_if<T>(xs: [T], check: fn(T) -> Bool) -> Int {
+    var n = 0
+    for x in xs {
+        if check(x) { n += 1 }
+    }
+    return n
+}
+
+/// The smallest element (the first of equal ones), or null for an empty array.
+fn min_of<T: Ord>(xs: [T]) -> T? {
+    var best: T? = null
+    for x in xs {
+        if let b = best {
+            if x < b { best = x }
+        } else {
+            best = x
+        }
+    }
+    return best
+}
+
+/// The largest element (the first of equal ones), or null for an empty array.
+fn max_of<T: Ord>(xs: [T]) -> T? {
+    var best: T? = null
+    for x in xs {
+        if let b = best {
+            if x > b { best = x }
+        } else {
+            best = x
+        }
+    }
+    return best
+}
+
+/// The arrays `f` returns for each element, joined in order.
+fn flat_map<T, U>(xs: [T], f: fn(T) -> [U]) -> [U] {
+    var out: [U] = []
+    for x in xs {
+        for y in f(x) {
+            out.push(y)
+        }
+    }
+    return out
+}
+
+/// The elements in order with later repeats left out.
+fn unique<T: Eq>(xs: [T]) -> [T] {
+    var out: [T] = []
+    for x in xs {
+        if !out.contains(x) { out.push(x) }
+    }
+    return out
+}
+
+/// Consecutive pieces of `size` elements; the last piece may be shorter. Panics when `size`
+/// is not positive.
+fn chunks<T>(xs: [T], size: Int) -> [[T]] {
+    if size <= 0 { panic("chunks: size must be positive, got {size}") }
+    var out: [[T]] = []
+    var piece: [T] = []
+    for x in xs {
+        piece.push(x)
+        if piece.len() == size {
+            out.push(piece)
+            piece = []
+        }
+    }
+    if piece.len() > 0 { out.push(piece) }
+    return out
+}
+
+/// `f(a[i], b[i])` for each index both arrays have; the longer array's extra elements are left out.
+fn zip_with<A, B, C>(a: [A], b: [B], f: fn(A, B) -> C) -> [C] {
+    var out: [C] = []
+    var i = 0
+    let n = min(a.len(), b.len())
+    while i < n {
+        out.push(f(a[i], b[i]))
+        i += 1
+    }
+    return out
+}
