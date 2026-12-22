@@ -1,0 +1,6 @@
+-5
+--- stderr
+runtime error: integer overflow in negation
+  at flip (error_negation.kuro:1)
+  at <script> (error_negation.kuro:4)
+--- exit 1

@@ -91,7 +91,10 @@ inline Int mod(Int a, Int b) {
     if (b == -1) return 0;
     return a % b;
 }
-inline Int neg(Int a) { return sub(0, a); }
+inline Int neg(Int a) {
+    if (a == (std::numeric_limits<Int>::min)()) fail("integer overflow in negation");
+    return -a;
+}
 inline Float fmod_(Float a, Float b) { return std::fmod(a, b); }
 
 // ---------------------------------------------------------------- collections (copy-on-write)

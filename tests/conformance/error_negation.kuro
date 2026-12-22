@@ -1,0 +1,4 @@
+fn flip(x: Int) -> Int { return -x }
+let smallest = -9223372036854775807 - 1
+print(flip(5))
+print(flip(smallest))

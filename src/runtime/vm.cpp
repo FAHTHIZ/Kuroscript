@@ -80,6 +80,10 @@ std::int64_t sub_i(std::int64_t a, std::int64_t b) {
     if (kr::sub_overflow(a, b, &r)) fail("integer overflow in subtraction");
     return r;
 }
+std::int64_t neg_i(std::int64_t a) {
+    if (a == std::numeric_limits<std::int64_t>::min()) fail("integer overflow in negation");
+    return -a;
+}
 std::int64_t mul_i(std::int64_t a, std::int64_t b) {
     std::int64_t r;
     if (kr::mul_overflow(a, b, &r)) fail("integer overflow in multiplication");
@@ -270,7 +274,7 @@ void VM::execute(std::size_t stop) {
                 case Op::MulI: { const auto r = mul_i(int_of(sp[-2]), int_of(sp[-1])); --sp; sp[-1].set_int(r); break; }
                 case Op::DivI: { const auto r = div_i(int_of(sp[-2]), int_of(sp[-1])); --sp; sp[-1].set_int(r); break; }
                 case Op::ModI: { const auto r = mod_i(int_of(sp[-2]), int_of(sp[-1])); --sp; sp[-1].set_int(r); break; }
-                case Op::NegI: sp[-1].set_int(sub_i(0, int_of(sp[-1]))); break;
+                case Op::NegI: sp[-1].set_int(neg_i(int_of(sp[-1]))); break;
                 case Op::AddF: { const double r = float_of(sp[-2]) + float_of(sp[-1]); --sp; sp[-1] = Value::number(r); break; }
                 case Op::SubF: { const double r = float_of(sp[-2]) - float_of(sp[-1]); --sp; sp[-1] = Value::number(r); break; }
                 case Op::MulF: { const double r = float_of(sp[-2]) * float_of(sp[-1]); --sp; sp[-1] = Value::number(r); break; }
