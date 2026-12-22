@@ -2673,9 +2673,16 @@ private:
                 return set(e, T.error_t());
             }
         }
+        // Built-in methods (String, arrays, maps, ...) are not values either.
+        for (auto& m : members_of(P, t)) {
+            if (m.is_method && m.name == e.text) {
+                err(e.span, "'" + e.text + "' is a method; call it with parentheses",
+                    "example: value." + e.text + "()" + (m.detail.empty() ? "" : ", where " + e.text + " is " + m.detail));
+                return set(e, T.error_t());
+            }
+        }
         std::string help = member_hint(t, e.text);
         if (t->kind == TK::Optional) help = "the value may be null; unwrap it first with 'if let' or '?" "?'";
-        if ((t->kind == TK::String || t->kind == TK::Array || t->kind == TK::Map) && e.text == "len") help = "use the method call: value.len()";
         if (t->kind == TK::Param) help = "values of a type parameter have no fields; use methods from a trait bound";
         err(e.span, type_name(t) + " has no field named '" + e.text + "'", help);
         return set(e, T.error_t());
