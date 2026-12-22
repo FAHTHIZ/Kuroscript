@@ -129,3 +129,10 @@ fn zip_with<A, B, C>(a: [A], b: [B], f: fn(A, B) -> C) -> [C] {
     }
     return out
 }
+
+/// A sorted copy of the elements, smallest first; `xs` itself is left as it was.
+fn sorted<T: Ord>(xs: [T]) -> [T] {
+    var out = xs
+    out.sort()
+    return out
+}

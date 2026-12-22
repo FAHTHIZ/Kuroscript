@@ -24,6 +24,7 @@ same code as before.
 | `unique(xs)` | the elements with later repeats left out (`T: Eq`) |
 | `chunks(xs, size)` | consecutive pieces of `size` elements; the last may be shorter; panics if `size <= 0` |
 | `zip_with(a, b, f)` | `f(a[i], b[i])` for each index both arrays have |
+| `sorted(xs)` | a sorted copy, smallest first (`T: Ord`); `xs` is unchanged (the `sort()` method sorts in place) |
 
 ```kuro
 let scores = [72, 95, 64, 95, 88]

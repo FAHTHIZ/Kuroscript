@@ -12,5 +12,8 @@ zoo
 ["a1", "b2"]
 -1
 true
+[1, 2, 3]
+[3, 1, 2]
+["apple", "fig", "pear"]
 --- stderr
 --- exit 0

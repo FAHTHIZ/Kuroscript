@@ -15,3 +15,7 @@ print(zip_with([1, 2, 3], ["a", "b"], fn(n: Int, s: String) -> String { return "
 let empty: [Int] = []
 print(min_of(empty) ?? -1)
 print(all(empty, fn(x: Int) -> Bool { return false }))
+let unsorted = [3, 1, 2]
+print(sorted(unsorted))
+print(unsorted)
+print(sorted(["pear", "fig", "apple"]))

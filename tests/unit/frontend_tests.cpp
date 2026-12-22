@@ -64,6 +64,8 @@ fn f(s: Shape) -> Int { return match s { Circle(_) => 1 } }
      {"operator '+' cannot be applied to Int and Float", "explicit conversion"}, false},
     {"let is immutable", "let q = 5\nq = 6\n", {"cannot assign to 'q' because it was declared with 'let'"}, false},
     {"unknown name suggestion", "let count = 1\nprint(coutn)\n", {"unknown name 'coutn'", "did you mean 'count'?"}, false},
+    {"free function called as a method", "fn twice(xs: [Int]) -> [Int] { return xs + xs }\nlet xs = [1]\nprint(xs.twice())\n",
+     {"[Int] has no method named 'twice'", "'twice' is a function, not a method: call it as twice(xs)"}, false},
     {"no implicit truthiness", "let n = 3\nif n { print(n) }\n", {"condition must be Bool, found Int"}, false},
     {"optional must be unwrapped", "let n = parse_int(\"4\")\nprint(n + 1)\n", {"cannot be applied to Int? and Int"}, false},
     {"null needs optional type", "var s: String = null\n", {"expected String, found null"}, false},

@@ -2386,7 +2386,9 @@ private:
                     }
                 }
             }
-            err(e.span, "type " + type_name(rt) + " has no method named '" + e.text + "'", member_hint(rt, e.text));
+            std::string help = free_function_hint(e);
+            if (help.empty()) help = member_hint(rt, e.text);
+            err(e.span, "type " + type_name(rt) + " has no method named '" + e.text + "'", help);
             for (auto& a : e.args) expr(*a, nullptr);
             return set(e, T.error_t());
         }
@@ -2600,8 +2602,20 @@ private:
     }
     TypeP nullptr_ret() { return T.error_t(); }
 
+    // `xs.unique()` when `unique` is a free function (the prelude helpers are): say how to call it.
+    std::string free_function_hint(const Expr& e) const {
+        const std::string& name = e.text;
+        const std::string receiver = e.left && e.left->kind == Expr::Kind::Ident ? e.left->text : "value";
+        const auto it = fn_index.find(name);
+        if (it == fn_index.end()) return {};
+        const FnInfo& f = P.fns[static_cast<std::size_t>(it->second)];
+        if (f.params.empty()) return {};
+        return "'" + name + "' is a function, not a method: call it as " + name + "(" + receiver + (f.params.size() > 1 ? ", ...)" : ")");
+    }
+
     void unknown_method(Expr& e, TypeP rt) {
-        std::string help = member_hint(rt, e.text);
+        std::string help = free_function_hint(e);
+        if (help.empty()) help = member_hint(rt, e.text);
         if (rt->kind == TK::Optional) help = "the value may be null; unwrap it first with 'if let' or '?" "?'";
         err(e.span, type_name(rt) + " has no method named '" + e.text + "'", help);
         for (auto& a : e.args) expr(*a, nullptr);
