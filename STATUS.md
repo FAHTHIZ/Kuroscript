@@ -17,7 +17,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | Code generator from the typed AST (place paths for nested mutation, move-out/write-back for `var self` methods, closures with captured copies, `match` lowering) | `src/backend/codegen.*` | integration tests |
 | VM: reference-counted values with copy-on-write, checked Int arithmetic, bounds checks, stack traces, recursion limit, re-entrant closure calls for `map`/`filter`, `test` block runner | `src/runtime/*` | integration tests |
 | Native backend: typed AST lowered to C++17 (typed temporaries preserve left-to-right evaluation; copy-on-write arrays/maps; shadow call stack for identical stack traces), compiled by the system C++ compiler; runtime headers embedded in `kuro` | `src/backend/cpp_emit.*`, `src/runtime/kuro_rt.hpp`, `src/driver/native.*` | `tests/run_conformance.py` |
-| Backend conformance suite: golden stdout/stderr/exit code checked on the VM and on native executables | `tests/conformance/` | CTest `backend_conformance` |
+| Backend conformance suite: golden stdout/stderr/exit code checked on the VM and on native executables, including mutation-sensitive compound-assignment evaluation order | `tests/conformance/` | CTest `backend_conformance` (`compound_place_order.kuro`) |
 | AddressSanitizer + UBSan CI job | `.github/workflows/ci.yml` | CI |
 | `kuro` driver: `new`, `run`, `check`, `test`, `doc`, `compile`, `build`, `emit-cpp`, `fmt`, `repl`, `doctor`, `lsp`, `disasm`, `version`, `help`; relative `import "file.kuro"` | `src/driver/*` | integration tests |
 | Formatter `kuro fmt` (`--check`, `--stdout`): token-based, keeps comments and line breaks, normalises indentation/spacing/blank lines/redundant `;`; refuses to write if re-lexing the output gives different tokens | `src/tools/format.*` | `tests/test_cli.py`; CI runs `kuro fmt --check` on the repo's `.kuro` files |
@@ -46,7 +46,6 @@ debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 
 - `kuro build` needs a GCC- or Clang-compatible C++17 compiler on `PATH` (or `KURO_CXX`); MSVC `cl.exe` command lines are not supported yet.
 - Recursive enums and structs must hold themselves through an array or map (`Add([Expr])`), because values are stored inline. A boxed indirection type is planned.
-- In the native backend, a compound assignment such as `a[i] += f()` re-reads `a[i]` after evaluating `f()`; the VM reads it before. Results differ only if `f()` mutates `a`, which the language currently allows only through mutating method calls.
 - Language server: while a file has parse errors, semantic features use the last version of it that parsed; references and rename only see files in the edited file's import closure (there is no workspace index yet).
 - Generics: no explicit type arguments at calls, generic functions cannot be used as values, no
   trait objects, supertraits, associated types or generic trait methods; `or`/`and` are keywords
