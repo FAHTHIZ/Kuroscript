@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 
-# Keep main's in-progress run alive: cancelling it on each agent push meant the full
+# Keep main's in-progress run alive: cancelling it on every push meant the full
 # test matrix rarely reached a verdict. GitHub retains only the newest pending run.
 # Superseded pull-request and non-main runs are still cancelled.
 concurrency:
