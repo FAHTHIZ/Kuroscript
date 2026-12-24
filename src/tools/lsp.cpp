@@ -247,11 +247,20 @@ private:
                 p.set("uri", uri);
                 p.set("diagnostics", Value::array());
                 notify("textDocument/publishDiagnostics", std::move(p));
+                // Closing a document removes its in-memory overlay. Recompile every other open
+                // document so imports fall back to the saved file on disk.
+                reanalyze_open_documents();
             }
             return true;
         }
+        if (method == "workspace/didChangeWatchedFiles") {
+            // A dependency may have changed on disk without being open in this client. Rebuild
+            // semantic snapshots for all open documents so their imported declarations stay fresh.
+            reanalyze_open_documents();
+            return true;
+        }
         if (method == "textDocument/didSave" || method == "$/cancelRequest" || method == "$/setTrace" ||
-            method == "workspace/didChangeConfiguration" || method == "workspace/didChangeWatchedFiles")
+            method == "workspace/didChangeConfiguration")
             return true;
 
         Document* doc = nullptr;
@@ -355,18 +364,33 @@ private:
         return c;
     }
 
+    void analyze(Document& d) {
+        auto c = compile(d.path, d.text);
+        d.diagnostics.clear();
+        for (auto& diag : c->diags.items())
+            if (diag.span.file == 0) d.diagnostics.push_back(diag);
+        // Keep the last semantically valid snapshot while the current text has lexer/parser/import
+        // errors. This lets editor features remain useful during incomplete edits.
+        if (type_check_ran(*c)) d.semantic = std::move(c);
+        publish(d);
+    }
+
+    void reanalyze_open_documents() {
+        for (auto& [uri, doc] : docs_) {
+            (void)uri;
+            analyze(doc);
+        }
+    }
+
     void open(const std::string& uri, const std::string& text) {
         Document& d = docs_[uri];
         d.uri = uri;
         d.path = uri_to_path(uri);
         d.text = text;
         overlays_[d.path] = text;
-        auto c = compile(d.path, text);
-        d.diagnostics.clear();
-        for (auto& diag : c->diags.items())
-            if (diag.span.file == 0) d.diagnostics.push_back(diag);
-        if (type_check_ran(*c)) d.semantic = std::move(c);
-        publish(d);
+        // All open documents share the overlay map. A changed imported file can alter the
+        // diagnostics, types, completions, references and rename results of its importers.
+        reanalyze_open_documents();
     }
 
     void publish(const Document& d) {
