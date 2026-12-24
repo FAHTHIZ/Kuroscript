@@ -127,6 +127,11 @@ def main() -> int:
         require(any("declared with 'let'" in m for m in msgs), f"missing let error: {msgs}")
         require(any(m.startswith("unused variable 'unused'") and x["severity"] == 2 for m, x in zip(msgs, diags)), f"missing lint: {msgs}")
 
+        # Keep the imported source open as well: changes to it must invalidate the importer's
+        # semantic snapshot, not just diagnostics for the changed file.
+        c.notify("textDocument/didOpen", {"textDocument": {"uri": util_uri, "languageId": "kuroscript", "version": 1, "text": UTIL}})
+        c.diagnostics(util_uri)
+
         # hover shows the semantic signature and the doc comment
         h = c.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos(MAIN, "scale(origin", 1)})
         value = h["result"]["contents"]["value"]
@@ -250,6 +255,41 @@ def main() -> int:
         require("Describe.describe" in h["result"]["contents"]["value"], f"bound method hover: {h}")
         h = c.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos(generic, "let b", 4)})
         require("Box<Int>" in h["result"]["contents"]["value"], f"instance hover: {h}")
+
+        # Editing an imported file must refresh every open importer. A changed signature should
+        # immediately surface at the call site in MAIN, then closing the overlay should restore
+        # the saved disk version and clear that dependent diagnostic.
+        invalid_util = """fn abs_int(n: String) -> Int { return 0 }
+
+fn helper_twice(n: Int) -> Int { return n * 2 }
+"""
+        c.notify("textDocument/didChange", {
+            "textDocument": {"uri": util_uri, "version": 2},
+            "contentChanges": [{"text": invalid_util}],
+        })
+        util_diags = c.diagnostics(util_uri)
+        main_diags = c.diagnostics(uri)
+        require(not [d for d in util_diags if d["severity"] == 1], f"unexpected errors in changed dependency: {util_diags}")
+        require(any("abs_int" in d["message"] or "argument" in d["message"] for d in main_diags),
+                f"importer kept stale semantics after dependency edit: {main_diags}")
+
+        c.notify("textDocument/didClose", {"textDocument": {"uri": util_uri}})
+        restored = c.diagnostics(uri)
+        require(not [d for d in restored if d["severity"] == 1],
+                f"closing dependency overlay did not restore the saved import: {restored}")
+
+        # A watched change to a closed dependency must also invalidate open importers.
+        util_path = root / "util.kuro"
+        util_path.write_text(invalid_util, encoding="utf-8")
+        c.notify("workspace/didChangeWatchedFiles", {"changes": [{"uri": util_uri, "type": 2}]})
+        watched_bad = c.diagnostics(uri)
+        require(any("abs_int" in d["message"] or "argument" in d["message"] for d in watched_bad),
+                f"watched dependency edit did not refresh importer: {watched_bad}")
+        util_path.write_text(UTIL, encoding="utf-8")
+        c.notify("workspace/didChangeWatchedFiles", {"changes": [{"uri": util_uri, "type": 2}]})
+        watched_restored = c.diagnostics(uri)
+        require(not [d for d in watched_restored if d["severity"] == 1],
+                f"watched dependency restore did not clear importer errors: {watched_restored}")
 
         # unknown methods get a JSON-RPC error, not a crash
         r = c.request("workspace/unknownThing", {})
