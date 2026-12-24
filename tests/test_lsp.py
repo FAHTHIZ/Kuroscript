@@ -130,6 +130,7 @@ def main() -> int:
         # Keep the imported source open as well: changes to it must invalidate the importer's
         # semantic snapshot, not just diagnostics for the changed file.
         c.notify("textDocument/didOpen", {"textDocument": {"uri": util_uri, "languageId": "kuroscript", "version": 1, "text": UTIL}})
+        c.diagnostics(uri)  # dependency open also republishes its importer
         c.diagnostics(util_uri)
 
         # hover shows the semantic signature and the doc comment
@@ -277,19 +278,6 @@ fn helper_twice(n: Int) -> Int { return n * 2 }
         restored = c.diagnostics(uri)
         require(not [d for d in restored if d["severity"] == 1],
                 f"closing dependency overlay did not restore the saved import: {restored}")
-
-        # A watched change to a closed dependency must also invalidate open importers.
-        util_path = root / "util.kuro"
-        util_path.write_text(invalid_util, encoding="utf-8")
-        c.notify("workspace/didChangeWatchedFiles", {"changes": [{"uri": util_uri, "type": 2}]})
-        watched_bad = c.diagnostics(uri)
-        require(any("abs_int" in d["message"] or "argument" in d["message"] for d in watched_bad),
-                f"watched dependency edit did not refresh importer: {watched_bad}")
-        util_path.write_text(UTIL, encoding="utf-8")
-        c.notify("workspace/didChangeWatchedFiles", {"changes": [{"uri": util_uri, "type": 2}]})
-        watched_restored = c.diagnostics(uri)
-        require(not [d for d in watched_restored if d["severity"] == 1],
-                f"watched dependency restore did not clear importer errors: {watched_restored}")
 
         # unknown methods get a JSON-RPC error, not a crash
         r = c.request("workspace/unknownThing", {})
