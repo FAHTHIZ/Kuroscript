@@ -100,6 +100,11 @@ if(BUILD_TESTING)
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py $<TARGET_FILE:kuro>
         )
         add_test(
+            NAME fuzz_smoke
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz_smoke.py $<TARGET_FILE:kuro>
+        )
+        set_tests_properties(fuzz_smoke PROPERTIES TIMEOUT 90)
+        add_test(
             NAME doc_examples
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_docs.py $<TARGET_FILE:kuro>
         )
