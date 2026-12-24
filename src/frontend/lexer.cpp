@@ -26,6 +26,7 @@ const char* tok_name(Tok t) {
         case Tok::PlusEq: return "'+='"; case Tok::MinusEq: return "'-='"; case Tok::StarEq: return "'*='";
         case Tok::SlashEq: return "'/='"; case Tok::PercentEq: return "'%='";
         case Tok::Ident: return "identifier"; case Tok::Int: return "integer literal";
+        case Tok::IntMinMagnitude: return "the minimum Int magnitude";
         case Tok::Float: return "float literal"; case Tok::String: case Tok::InterpString: return "string literal";
         case Tok::Let: return "'let'"; case Tok::Var: return "'var'"; case Tok::Const: return "'const'";
         case Tok::Fn: return "'fn'"; case Tok::Return: return "'return'"; case Tok::If: return "'if'";
@@ -96,7 +97,7 @@ private:
 
     static bool ends_statement(Tok t) {
         switch (t) {
-            case Tok::Ident: case Tok::Int: case Tok::Float: case Tok::String: case Tok::InterpString:
+            case Tok::Ident: case Tok::Int: case Tok::IntMinMagnitude: case Tok::Float: case Tok::String: case Tok::InterpString:
             case Tok::True: case Tok::False: case Tok::Null: case Tok::Self:
             case Tok::Return: case Tok::Break: case Tok::Continue:
             case Tok::RParen: case Tok::RBracket: case Tok::RBrace: case Tok::Question:
@@ -335,10 +336,19 @@ private:
             char* end = nullptr;
             const unsigned long long v = digits.empty() ? 0 : std::strtoull(digits.c_str(), &end, base);
             if (digits.empty() || *end != '\0') { error("invalid integer literal", static_cast<int>(pos_ - start_)); return; }
-            if (errno == ERANGE || v > static_cast<unsigned long long>(std::numeric_limits<std::int64_t>::max())) {
+            constexpr unsigned long long min_magnitude = 1ULL << 63;
+            if (errno == ERANGE || v > min_magnitude) {
                 error("integer literal does not fit in Int (64-bit signed)", static_cast<int>(pos_ - start_)); return;
             }
-            Token t; t.type = Tok::Int; t.int_value = static_cast<std::int64_t>(v);
+            Token t;
+            if (v == min_magnitude) {
+                // The unsigned magnitude is representable only as the operand of unary '-'.
+                t.type = Tok::IntMinMagnitude;
+                t.int_value = std::numeric_limits<std::int64_t>::min();
+            } else {
+                t.type = Tok::Int;
+                t.int_value = static_cast<std::int64_t>(v);
+            }
             t.text = src_.substr(start_, pos_ - start_);
             t.span = span_at(start_line_, start_col_, static_cast<int>(pos_ - start_));
             push(std::move(t));
@@ -371,10 +381,18 @@ private:
             t.type = Tok::Float; t.float_value = v;
         } else {
             const unsigned long long v = std::strtoull(text.c_str(), nullptr, 10);
-            if (errno == ERANGE || v > static_cast<unsigned long long>(std::numeric_limits<std::int64_t>::max())) {
+            constexpr unsigned long long min_magnitude = 1ULL << 63;
+            if (errno == ERANGE || v > min_magnitude) {
                 error("integer literal does not fit in Int (64-bit signed)", t.span.len); return;
             }
-            t.type = Tok::Int; t.int_value = static_cast<std::int64_t>(v);
+            if (v == min_magnitude) {
+                // The unsigned magnitude is representable only as the operand of unary '-'.
+                t.type = Tok::IntMinMagnitude;
+                t.int_value = std::numeric_limits<std::int64_t>::min();
+            } else {
+                t.type = Tok::Int;
+                t.int_value = static_cast<std::int64_t>(v);
+            }
         }
         push(std::move(t));
     }
