@@ -127,7 +127,7 @@ CPython's range, faster on some programs and slower on call-heavy ones.
 
 ## Documentation
 
-[Language design](docs/language-design.md) · [Architecture](docs/architecture.md) · [Error handling](docs/error-handling.md) · [Built-ins](docs/builtins.md) ·
+[Language reference (draft)](docs/language-reference-draft.md) · [Language design](docs/language-design.md) · [Architecture](docs/architecture.md) · [Error handling](docs/error-handling.md) · [Built-ins](docs/builtins.md) ·
 [Research notes](docs/research-notes.md) · [Roadmap](docs/roadmap.md) · [Status](STATUS.md)
 
 Feature claims must be backed by implementation, tests and documentation. A large feature
