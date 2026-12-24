@@ -10,11 +10,12 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [x] Add starter examples and black-box integration tests.
 - [x] Document scope and provisional design decisions.
 - [ ] Split the prototype into compiler, bytecode, runtime, and CLI libraries.
-- [ ] Add sanitizer and fuzzing jobs. (Done: ASan + UBSan CI job. Open: fuzzing.)
+- [x] Add sanitizer and deterministic fuzz-smoke jobs. (ASan + UBSan CI; `tests/fuzz_smoke.py` exercises malformed source and mutated bytecode.)
+- [ ] Add coverage-guided fuzz targets for the lexer/parser, bytecode deserializer/verifier and both backends.
 
 ## Stage 1 — language core
 
-- [ ] Freeze a versioned grammar for the first alpha.
+- [ ] Freeze a versioned grammar for the first alpha. (Draft published at `docs/language-reference-draft.md`; not yet a compatibility contract.)
 - [x] Add user-defined functions, parameters, returns, lexical scopes, and call frames.
 - [x] Add arrays, maps, structs, enums, pattern matching, and modules.
 - [x] Implement symbol resolution and compile-time diagnostics.
@@ -32,7 +33,8 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [ ] Add allocator APIs, arenas, collections, strings, and resource cleanup.
 - [ ] Add FFI, explicit layout, atomics, and SIMD in controlled low-level boundaries.
 - [ ] Add task primitives, structured concurrency, async I/O, and cancellation.
-- [ ] Add VM verification, stack traces, resource limits, and embedding API.
+- [x] Add bytecode verification, VM stack traces and execution resource limits.
+- [ ] Define and publish a supported VM embedding API.
 
 ## Stage 3 — compiler backends
 
@@ -49,7 +51,8 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [ ] Package manager with lockfile, checksums, caching, version resolution, and offline support.
 - [ ] Formatter, linter, test runner, coverage, documentation generator, and toolchain doctor.
   (Done: formatter, lints, test runner, `kuro doc` with Markdown/HTML output, `kuro doctor`, REPL. Open: coverage.)
-- [ ] Language server with completion, diagnostics, navigation, refactoring, and code actions.
+- [x] Core language server with completion, diagnostics, navigation, rename, formatting and quick fixes.
+- [ ] Workspace-wide symbol/reference index, robust file watching/rename/delete handling, semantic tokens, inlay hints and background incremental analysis.
 - [ ] Debug adapter, profiler, benchmark harness, and crash reports.
 - [ ] Editor extensions and templates.
 
