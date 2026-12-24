@@ -1,0 +1,22 @@
+// Compound assignment must read its target before evaluating the right-hand side.
+fn overwrite_first(var xs: [Int]) -> Int {
+    xs[0] = 100
+    return 1
+}
+
+fn change_index(var i: Int) -> Int {
+    i = 1
+    return 2
+}
+
+fn main() {
+    var values = [10]
+    values[0] += overwrite_first(&values)
+    print(values) // [11]: the original target value (10) is read before the call
+
+    var values2 = [10, 20]
+    var index = 0
+    values2[index] += change_index(&index)
+    print(values2) // [12, 20]: the place's index (0) is captured before the call
+    print(index)   // 1
+}
