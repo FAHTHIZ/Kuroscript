@@ -97,6 +97,20 @@ def main() -> int:
         syntax = run("check", str(source))
         require(syntax.returncode != 0 and "parser error" in syntax.stderr, "syntax error was not diagnosed")
 
+        source.write_text("print(9223372036854775808)\n", encoding="utf-8")
+        oversized = run("check", str(source))
+        require(
+            oversized.returncode != 0 and "requires a leading '-'" in oversized.stderr,
+            f"positive 2^63 literal was not rejected clearly: {oversized.stderr}",
+        )
+
+        source.write_text("print(-9223372036854775809)\n", encoding="utf-8")
+        beyond_min = run("check", str(source))
+        require(
+            beyond_min.returncode != 0 and "does not fit in Int" in beyond_min.stderr,
+            f"integer below Int minimum was not rejected: {beyond_min.stderr}",
+        )
+
     # Formatter: normalises layout, keeps comments, is idempotent, and --check reports.
     with tempfile.TemporaryDirectory() as fmt_dir:
         messy = pathlib.Path(fmt_dir) / "messy.kuro"
