@@ -1,13 +1,14 @@
 # Generics and traits
 
-**Status:** implemented (since the generics increment), covered by `tests/conformance/generics.kuro`
-(VM and native), `tests/unit/frontend_tests.cpp`, `tests/test_cli.py`, and `tests/test_lsp.py`.
+**Status:** implemented (since the generics increment), covered by `tests/conformance/generics.kuro` and
+`tests/conformance/explicit_type_args.kuro` (VM and native), `tests/unit/frontend_tests.cpp`, `tests/test_cli.py`, and `tests/test_lsp.py`.
 The parts listed under [Not implemented yet](#not-implemented-yet) are planned, not available.
 
 ## Using generics
 
 Functions, structs, and enums take type parameters in angle brackets. Type arguments are
-inferred from the arguments and from the expected type; there is no explicit call syntax yet.
+inferred from the arguments and from the expected type, or written explicitly at the call
+(see [Explicit type arguments](#explicit-type-arguments)).
 
 ```kuro
 struct Box<T> {
@@ -230,10 +231,59 @@ monomorphic code and backend equivalence is unaffected. Values print with the ty
   keeps one source of truth for typing rules: the same checker code that types ordinary functions
   types instances, so instances cannot disagree with non-generic code.
 
+## Explicit type arguments
+
+A call can name a generic function's own type parameters in angle brackets, in declaration
+order. This is needed when nothing in the arguments mentions a parameter, and it can make a
+call easier to read:
+
+```kuro
+struct Box<T> {
+    value: T
+}
+
+impl Box {
+    fn map<U>(self, f: fn(T) -> U) -> Box<U> {
+        return Box { value: f(self.value) }
+    }
+}
+
+fn empty<T>() -> [T] {
+    return []
+}
+
+var ids = empty<Int>() // without <Int>: "cannot infer type parameter 'T'"
+ids.push(7)
+let b = Box { value: 3 }.map<String>(fn(n: Int) -> String { return "n{n}" })
+print(ids)
+print(b.value)
+```
+
+Output:
+
+```text
+[7]
+n3
+```
+
+- The count must match the function's own type parameters. A method's owner parameters (the
+  `T` of `Box<T>`) always come from the receiver, so `Box.new<Int>(3)` is an error.
+- The arguments are then checked against the substituted parameter types, and bounds are
+  checked as usual (`largest<Box<Int>>(...)` fails because `Box<Int>` is not `Ord`).
+- Type arguments on a non-generic function, a closure, a builtin or a builtin method are an
+  error.
+- Parsing: after a name, `<` starts type arguments when every argument starts like a type (a
+  capitalized name, `[` or `fn`), the list closes with `>` and `(` follows on the same line.
+  Otherwise `<` is a comparison. `g(a < B, C > (d))` therefore reads as a call with type
+  arguments; write such comparisons with parentheses. Rust avoids the question with `::<>`
+  ([Rust reference: paths in expressions](https://doc.rust-lang.org/reference/paths.html#paths-in-expressions));
+  C# uses the same token-after-`>` rule as KuroScript
+  ([C# specification: grammar ambiguities](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/lexical-structure#6252-grammar-ambiguities)).
+
 ## Not implemented yet
 
-- Explicit type arguments at call sites (`identity<Int>(3)`) and generic functions as values
-  (wrap them in a closure with concrete types).
+- Generic functions as values (wrap them in a closure with concrete types), and explicit type
+  arguments on enum constructors (`Maybe.Nothing<Int>`; annotate the binding instead).
 - Trait objects / dynamic dispatch (`dyn Trait`), supertraits, generic trait methods,
   associated types.
 - User-defined operator overloading through traits, and inherent (non-trait) methods on

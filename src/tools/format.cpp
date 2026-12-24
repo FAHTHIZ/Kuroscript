@@ -126,7 +126,9 @@ std::vector<bool> generic_brackets(const std::vector<Token>& toks) {
         const bool decl = kw >= 0 && (toks[static_cast<std::size_t>(kw)].type == Tok::Fn || toks[static_cast<std::size_t>(kw)].type == Tok::Struct ||
                                       toks[static_cast<std::size_t>(kw)].type == Tok::Enum);
         const std::string& name = toks[static_cast<std::size_t>(n)].text;
-        if (!decl && (name.empty() || !std::isupper(static_cast<unsigned char>(name[0])))) continue;
+        // A lowercase name is a call with explicit type arguments (`f<Int>(x)`) only in the
+        // form the parser accepts: every argument starts like a type and '>' is followed by '('.
+        const bool call_form = !decl && (name.empty() || !std::isupper(static_cast<unsigned char>(name[0])));
         // find the matching '>' through tokens that can appear in a type
         int depth = 0;
         std::size_t close = 0;
@@ -142,6 +144,27 @@ std::vector<bool> generic_brackets(const std::vector<Token>& toks) {
             break;
         }
         if (close == 0) continue;
+        if (call_form) {
+            const bool paren = close + 1 < toks.size() && toks[close + 1].type == Tok::LParen &&
+                               toks[close + 1].span.line == toks[close].span.line;
+            bool typeish = paren;
+            int d = 0;
+            bool start = true;
+            for (std::size_t k = i; typeish && k < close; ++k) {
+                const Token& t = toks[k];
+                if (t.type == Tok::Comment) continue;
+                if (k > i && start) {
+                    typeish = (t.type == Tok::Ident && !t.text.empty() && std::isupper(static_cast<unsigned char>(t.text[0]))) ||
+                              t.type == Tok::LBracket || t.type == Tok::Fn;
+                    start = false;
+                }
+                if (t.type == Tok::Lt || t.type == Tok::LParen || t.type == Tok::LBracket) { if (++d == 1) start = true; }
+                else if (t.type == Tok::Gt || t.type == Tok::RParen || t.type == Tok::RBracket) --d;
+                else if (t.type == Tok::Comma && d == 1) start = true;
+            }
+            if (typeish) for (std::size_t k : inner) gen[k] = true;
+            continue;
+        }
         bool ok = decl || close + 1 >= toks.size() || toks[close + 1].span.line > toks[close].span.line;
         if (!ok) {
             switch (toks[close + 1].type) {

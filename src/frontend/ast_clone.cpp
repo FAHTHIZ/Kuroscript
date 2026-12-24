@@ -77,6 +77,7 @@ ExprP clone_expr(const Expr& e) {
     c->field_index = e.field_index;
     c->place_mutating = e.place_mutating;
     c->by_ref = e.by_ref;
+    for (auto& t : e.type_args) c->type_args.push_back(t ? clone_type(*t) : nullptr);
     c->ref_span = e.ref_span;
     c->temp_slot = e.temp_slot;
     return c;

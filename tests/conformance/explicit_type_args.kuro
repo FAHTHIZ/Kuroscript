@@ -1,0 +1,62 @@
+// Explicit type arguments at calls: `f<Int>()` binds a function's own type parameters when
+// they cannot (or should not) be inferred from the arguments (docs/generics.md).
+struct Box<T> {
+    value: T
+}
+
+impl Box {
+    fn new(value: T) -> Box<T> {
+        return Box { value: value }
+    }
+
+    fn map<U>(self, f: fn(T) -> U) -> Box<U> {
+        return Box { value: f(self.value) }
+    }
+}
+
+fn empty<T>() -> [T] {
+    return []
+}
+
+fn largest<T: Ord>(xs: [T]) -> T? {
+    var best: T? = null
+    for x in xs {
+        if let b = best {
+            if x > b {
+                best = x
+            }
+        } else {
+            best = x
+        }
+    }
+    return best
+}
+
+fn wrap<A, B>(a: A, b: B) -> Box<[B]> {
+    return Box { value: [b, b] }
+}
+
+fn nested<T>() -> [T] {
+    return empty<T>()
+}
+
+fn main() {
+    var xs = empty<Int>()
+    xs.push(4)
+    xs.push(9)
+    print(xs)
+    print(empty<String>().len())
+    print(empty<Box<Int>>().len())
+    print(empty<[Int]>().len())
+    print(largest<Float>([1.5, 0.5]) ?? 0.0)
+    print(wrap<Bool, String>(true, "b").value)
+    let b = Box.new(3).map<String>(fn(n: Int) -> String { return "n{n}" })
+    print(b.value)
+    var ys = nested<Int>()
+    ys.push(1)
+    print(ys)
+    // `<` with lowercase operands is still a comparison
+    let a = 1
+    let c = 2
+    print(a < c and c > (a))
+}

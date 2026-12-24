@@ -1,3 +1,4 @@
+#include <cctype>
 #include "frontend/parser.hpp"
 
 #include <limits>
@@ -672,9 +673,52 @@ private:
         return args;
     }
 
+    // At a '<' after a name: is this an explicit type argument list (`f<Int>(x)`, `xs.m<[T]>(y)`)
+    // rather than a comparison? It is when the tokens up to the matching '>' can form types,
+    // every argument starts like a type (a capitalized name, '[' or 'fn'), and '>' is directly
+    // followed by '(' on the same line. `a < B, C > (d)` therefore reads as type arguments; write
+    // the comparisons with lowercase names or parentheses.
+    bool type_args_ahead() const {
+        if (!check(Tok::Lt)) return false;
+        int angle = 0, paren = 0;
+        bool arg_start = true;
+        for (std::size_t k = 0;; ++k) {
+            const Token& t = peek(k);
+            if (k > 0 && t.newline_before && paren == 0) return false;
+            if (arg_start && k > 0) {
+                const bool typeish = (t.type == Tok::Ident && !t.text.empty() && std::isupper(static_cast<unsigned char>(t.text[0]))) ||
+                                     t.type == Tok::LBracket || t.type == Tok::Fn;
+                if (!typeish) return false;
+                arg_start = false;
+            }
+            switch (t.type) {
+                case Tok::Lt: ++angle; if (angle == 1) arg_start = true; break;
+                case Tok::Gt:
+                    if (--angle == 0) { const Token& n = peek(k + 1); return n.type == Tok::LParen && !n.newline_before; }
+                    break;
+                case Tok::Comma: if (angle == 1 && paren == 0) arg_start = true; break;
+                case Tok::LParen: ++paren; break;
+                case Tok::RParen: if (--paren < 0) return false; break;
+                case Tok::Ident: case Tok::Colon: case Tok::LBracket: case Tok::RBracket: case Tok::Question: case Tok::Fn: case Tok::Arrow: break;
+                default: return false;
+            }
+        }
+    }
+    std::vector<TypeExprP> type_arg_list() {
+        std::vector<TypeExprP> out;
+        expect(Tok::Lt, "expected '<'");
+        do { out.push_back(type()); } while (match(Tok::Comma));
+        expect(Tok::Gt, "expected '>' to close the type arguments");
+        return out;
+    }
+
     ExprP postfix() {
         auto e = primary();
         while (true) {
+            if (e->kind == Expr::Kind::Ident && e->type_args.empty() && type_args_ahead()) {
+                e->type_args = type_arg_list();
+                continue;
+            }
             if (check(Tok::LParen)) {
                 const Token& open = advance();
                 auto call = make(Expr::Kind::Call, e->span);
@@ -685,10 +729,13 @@ private:
             } else if (check(Tok::Dot)) {
                 advance();
                 const Token& name = expect(Tok::Ident, "expected a field or method name after '.'");
+                std::vector<TypeExprP> targs;
+                if (type_args_ahead()) targs = type_arg_list();
                 if (check(Tok::LParen)) {
                     advance();
                     auto m = make(Expr::Kind::MethodCall, name.span);
                     m->text = name.text;
+                    m->type_args = std::move(targs);
                     m->left = std::move(e);
                     m->args = call_args();
                     e = std::move(m);

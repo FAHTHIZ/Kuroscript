@@ -21,7 +21,8 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [x] Implement symbol resolution and compile-time diagnostics.
 - [x] Implement a sound static type checker with local inference.
 - [x] Add generics and trait constraints (definition-checked, monomorphized; see `docs/generics.md`).
-- [ ] Generics follow-ups: explicit type arguments, trait objects, supertraits, associated types.
+- [x] Explicit type arguments at calls (`f<Int>(x)`, `x.m<T>(y)`).
+- [ ] Generics follow-ups: trait objects, supertraits, associated types.
 - [x] Error propagation: `Result<T, E>` in a built-in prelude and the postfix `?` operator (`docs/error-handling.md`).
 - [ ] Error follow-ups: `Error` trait, conversion on `?`, `Result`-returning I/O built-ins, `while let`.
 - [ ] Formalize numeric widths, overflow, and Unicode.

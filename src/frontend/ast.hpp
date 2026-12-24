@@ -95,6 +95,7 @@ struct Expr {
 
     ExprP left, right;            // operands / callee / receiver / object
     std::vector<ExprP> args;      // call args, array elements, interpolation parts, map key/values
+    std::vector<TypeExprP> type_args; // explicit type arguments: callee `f<Int>(x)` or method `x.m<T>(y)`
     std::vector<std::string> field_names;   // struct literal field names
     std::vector<Span> field_spans;
     std::vector<int> indices;     // struct literal: declaration index of each written field

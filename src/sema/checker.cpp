@@ -1671,8 +1671,8 @@ private:
                 require(*e.right, r, l->a, "default value of '?" "?' has the wrong type");
                 return set(e, T.error_t());
             }
-            case Expr::Kind::Call: return call(e, expected);
-            case Expr::Kind::MethodCall: return method_call(e, expected);
+            case Expr::Kind::Call: return checked_type_args(e, *e.left, [&] { return call(e, expected); });
+            case Expr::Kind::MethodCall: return checked_type_args(e, e, [&] { return method_call(e, expected); });
             case Expr::Kind::Field: return field(e, expected);
             case Expr::Kind::Index: return index(e);
             case Expr::Kind::Array: return array_lit(e, expected);
@@ -2033,6 +2033,25 @@ private:
         (void)any;
     }
 
+    // Explicit type arguments (`f<Int>(x)`, `x.m<T>(y)`) are only meaningful for generic
+    // functions and methods; generic_call consumes them. Anywhere else they are an error.
+    bool type_args_used_ = false;
+    template <class F> TypeP checked_type_args(Expr& e, Expr& holder, F&& check) {
+        const bool saved = type_args_used_;
+        type_args_used_ = false;
+        const TypeP r = check();
+        const bool used = type_args_used_;
+        type_args_used_ = saved;
+        if (!holder.type_args.empty() && !used) {
+            std::string name = holder.text.empty() ? std::string("this call") : "'" + holder.text + "'";
+            err(holder.type_args.front()->span, "type arguments can only be given to a generic function or method, and " + name + " is not one",
+                "remove the '<...>' and let the types be inferred");
+            for (auto& t : holder.type_args) resolve_type(t.get());
+        }
+        (void)e;
+        return r;
+    }
+
     TypeP call(Expr& e, TypeP expected) {
         (void)expected;
         Expr& callee = *e.left;
@@ -2044,7 +2063,7 @@ private:
                     callee.ref = RefKind::Function; callee.ref_id = it->second;
                     use(callee.span, fn_def[static_cast<std::size_t>(it->second)]);
                     if (gfns_.count(it->second)) {
-                        const TypeP r = generic_call(e, it->second, {}, expected, "'" + f.name + "'");
+                        const TypeP r = generic_call(e, it->second, {}, expected, "'" + f.name + "'", &callee.type_args);
                         callee.ref_id = e.ref_id;
                         return set(e, r);
                     }
@@ -2144,10 +2163,26 @@ private:
     }
 
     // Calls generic function `tmpl`; `preset` binds the owner type's parameters from the receiver.
-    TypeP generic_call(Expr& e, int tmpl, Subst preset, TypeP expected, const std::string& what) {
+    TypeP generic_call(Expr& e, int tmpl, Subst preset, TypeP expected, const std::string& what,
+                       const std::vector<TypeExprP>* targs = nullptr) {
         const FnInfo f = P.fns[static_cast<std::size_t>(tmpl)];
         const GenericFn g = gfns_[tmpl];
         e.ref = RefKind::Function; e.ref_id = tmpl;
+        if (targs && !targs->empty()) {
+            // Explicit type arguments bind the function's own type parameters, in order; the
+            // owner type's parameters still come from the receiver.
+            type_args_used_ = true;
+            if (targs->size() != g.own_params.size()) {
+                const std::size_t want = g.own_params.size();
+                err(targs->front()->span, what + " takes " + std::to_string(want) + " type argument" + (want == 1 ? "" : "s") + ", but " +
+                                              std::to_string(targs->size()) + (targs->size() == 1 ? " was" : " were") + " given",
+                    want == 0 ? "remove the '<...>'; the type parameters come from the receiver" : "");
+                for (auto& t : *targs) resolve_type(t.get());
+                for (auto& a : e.args) expr(*a, nullptr);
+                return T.error_t();
+            }
+            for (std::size_t i = 0; i < targs->size(); ++i) preset[g.own_params[i]->decl] = resolve_type((*targs)[i].get());
+        }
         if (e.args.size() != f.params.size()) {
             arity(e, e.args.size(), f.params.size(), what);
             for (auto& a : e.args) expr(*a, nullptr);
@@ -2398,7 +2433,7 @@ private:
                     check_mutating_receiver(e);
                     e.temp_slot = ctx->next_slot; ctx->next_slot += 8 + static_cast<int>(f.params.size());
                 }
-                if (gfns_.count(idx)) return set(e, generic_call(e, idx, owner_preset(idx, rt), expected, "'" + f.qualified + "'"));
+                if (gfns_.count(idx)) return set(e, generic_call(e, idx, owner_preset(idx, rt), expected, "'" + f.qualified + "'", &e.type_args));
                 check_args(e, f.params, "'" + f.qualified + "'", 0, f.decl);
                 return set(e, f.ret);
             }
@@ -2482,7 +2517,7 @@ private:
             for (auto& a : e.args) expr(*a, nullptr);
             return T.error_t();
         }
-        if (gfns_.count(idx)) return generic_call(e, idx, bare ? Subst{} : owner_preset(idx, ty), expected, "'" + f.qualified + "'");
+        if (gfns_.count(idx)) return generic_call(e, idx, bare ? Subst{} : owner_preset(idx, ty), expected, "'" + f.qualified + "'", &e.type_args);
         e.ref = RefKind::Function; e.ref_id = idx;
         check_args(e, f.params, "'" + f.qualified + "'", 0, f.decl);
         return f.ret;
