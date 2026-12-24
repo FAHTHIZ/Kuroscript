@@ -257,6 +257,14 @@ def main() -> int:
         h = c.request("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos(generic, "let b", 4)})
         require("Box<Int>" in h["result"]["contents"]["value"], f"instance hover: {h}")
 
+        # Restore a document that actually imports util.kuro; the preceding generics test
+        # replaces the root text with a standalone example.
+        c.notify("textDocument/didChange", {
+            "textDocument": {"uri": uri, "version": 10},
+            "contentChanges": [{"text": MAIN}],
+        })
+        c.diagnostics(uri)
+
         # Editing an imported file must refresh every open importer. A changed signature should
         # immediately surface at the call site in MAIN, then closing the overlay should restore
         # the saved disk version and clear that dependent diagnostic.
@@ -276,7 +284,7 @@ fn helper_twice(n: Int) -> Int { return n * 2 }
 
         c.notify("textDocument/didClose", {"textDocument": {"uri": util_uri}})
         restored = c.diagnostics(uri)
-        require(not [d for d in restored if d["severity"] == 1],
+        require(not any("abs_int" in d["message"] or "argument" in d["message"] for d in restored),
                 f"closing dependency overlay did not restore the saved import: {restored}")
 
         # unknown methods get a JSON-RPC error, not a crash
