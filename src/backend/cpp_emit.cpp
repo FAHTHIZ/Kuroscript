@@ -522,18 +522,28 @@ private:
         Place p;
         build_place(target, p);
         at(s.span);
-        Val r = expr(*s.expr);
-        sync();
         const Step& last = p.steps.back();
         if (last.dynamic && last.map) {
-            const std::string m = lvalue(p, p.steps.size() - 1);
             if (compound) unsupported("compound assignment to a map entry");
+            Val r = expr(*s.expr);
+            sync();
+            const std::string m = lvalue(p, p.steps.size() - 1);
             w("kr::map_set(" + m + ", " + last.key + ", " + mv(r) + ");");
             return;
         }
+
+        // Match the VM's PlaceGet -> RHS -> PlaceSet order. The target and all dynamic
+        // index expressions are evaluated before the right-hand side, and compound
+        // assignment reads the old value before the RHS can mutate the same container.
+        std::string old;
         if (compound) {
-            const std::string old = fresh();
+            old = fresh();
+            sync();
             w("auto " + old + " = " + lvalue(p) + ";");
+        }
+        Val r = expr(*s.expr);
+        sync();
+        if (compound) {
             w(lvalue(p) + " = " + arith(op, target.type, old, r.code) + ";");
         } else {
             w(lvalue(p) + " = " + mv(r) + ";");
