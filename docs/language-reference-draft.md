@@ -1,0 +1,241 @@
+# KuroScript language reference — draft
+
+**Status:** Draft grammar for the current `0.2.0-dev` parser. This is a source-derived reference, not yet a frozen compatibility contract. It intentionally documents reserved syntax and parser limits as well as accepted forms. Semantic restrictions (types, generic bounds, mutability, exhaustiveness and visibility) are described in the linked design documents and are not all expressible in this grammar.
+
+The grammar uses EBNF conventions: `*` means zero or more, `+` one or more, `?` optional, and quoted text is a literal token. Some productions are simplified where the parser uses contextual lookahead or semantic validation.
+
+## 1. Source and declarations
+
+```ebnf
+source          = { terminator | top_level } EOF ;
+
+top_level       = import_decl
+                | function_decl
+                | struct_decl
+                | enum_decl
+                | impl_decl
+                | trait_decl
+                | const_decl
+                | test_decl
+                | statement ;
+
+import_decl     = "import" STRING terminator ;
+
+function_decl   = "fn" IDENT [ type_params ] parameters [ "->" type ] block ;
+const_decl      = "const" IDENT [ ":" type ] "=" expression terminator ;
+test_decl       = "test" STRING block ;
+
+struct_decl     = "struct" IDENT [ type_params ] "{"
+                    { field_decl [ "," | terminator ] } "}" ;
+field_decl      = IDENT ":" type ;
+
+enum_decl       = "enum" IDENT [ type_params ] "{"
+                    { variant_decl [ "," | terminator ] } "}" ;
+variant_decl    = IDENT [ "(" [ type_list ] ")" ] ;
+
+impl_decl       = "impl" IDENT [ "for" IDENT ] [ where_clause ]
+                  "{" { method_decl } "}" ;
+method_decl     = "fn" IDENT [ type_params ] method_parameters
+                  [ "->" type ] block ;
+
+trait_decl      = "trait" IDENT "{"
+                    { trait_method } "}" ;
+trait_method    = "fn" IDENT [ type_params ] method_parameters
+                  [ "->" type ] ( block | terminator ) ;
+
+type_params     = "<" generic_param { "," generic_param } ">" ;
+generic_param   = IDENT [ ":" IDENT { "+" IDENT } ] ;
+where_clause    = "where" generic_param { "," generic_param } ;
+
+parameters      = "(" [ parameter_list ] ")" ;
+method_parameters
+                = "(" [ method_parameter_list ] ")" ;
+parameter_list  = parameter { "," parameter } [ "," ] ;
+method_parameter_list
+                = method_parameter { "," method_parameter } [ "," ] ;
+parameter       = [ "var" ] IDENT ":" type ;
+method_parameter
+                = "self" | "var" "self" | parameter ;
+
+type_list       = type { "," type } [ "," ] ;
+```
+
+A `pub` token is recognized but currently emits a warning: declarations are all visible to importers. It does not establish a working visibility boundary. Generic parameters are currently permitted on functions, structs and enums. The `where` form is parsed by impl declarations. Trait method signatures may omit a body.
+
+## 2. Types
+
+```ebnf
+type            = primary_type { "?" } ;
+primary_type    = IDENT [ "<" type_list ">" ]
+                | "[" type [ ":" type ] "]"
+                | "fn" "(" [ type_list ] ")" [ "->" type ] ;
+```
+
+Examples:
+
+```kuro
+Int
+String?
+[Float]
+[String: Int]
+Box<Int>
+fn(Int, String) -> Bool
+fn() -> Void
+```
+
+The syntax for an array and map type is shared: one type in brackets is an array; two types separated by a colon are a map. `T?` wraps a type in an optional. Omitted return types on function types are `Void`.
+
+## 3. Statements and blocks
+
+```ebnf
+block           = "{" { terminator | statement } "}" ;
+
+statement       = let_statement
+                | if_statement
+                | while_statement
+                | for_statement
+                | return_statement
+                | "break" terminator
+                | "continue" terminator
+                | block
+                | assignment_or_expression ;
+
+let_statement   = ( "let" | "var" ) IDENT [ ":" type ]
+                  "=" expression terminator ;
+
+if_statement    = "if" ( expression | "let" IDENT "=" expression )
+                  block [ "else" ( block | if_statement ) ] ;
+while_statement = "while" expression block ;
+for_statement   = "for" IDENT "in" expression
+                  [ ( ".." | "..=" ) expression ] block ;
+
+return_statement
+                = "return" [ expression ] terminator ;
+
+assignment_or_expression
+                = expression [ assign_op expression ] terminator ;
+assign_op       = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+terminator      = ";" | implicit_semicolon ;
+```
+
+A `let` binding is immutable and a `var` binding is mutable. Both require an initializer. Assignment targets must be valid places. `var` function parameters are a separate value-result feature: call sites pass `&place`, and closure parameters may not be declared `var`. The parser also supports `if let name = optional` for optional/enum case binding.
+
+## 4. Expressions and precedence
+
+The parser groups operators from lowest precedence to highest as follows:
+
+| Precedence (low to high) | Operators / form | Associativity |
+|---:|---|---|
+| 1 | `or` | left |
+| 2 | `and` | left |
+| 3 | `== !=` | left |
+| 4 | `< <= > >=` | left |
+| 5 | `??` | right |
+| 6 | `+ -` | left |
+| 7 | `* / %` | left |
+| 8 | unary `! -` | prefix |
+| 9 | call, member, index, postfix `?` | left-to-right chaining |
+
+```ebnf
+expression      = logical_or ;
+logical_or      = logical_and { "or" logical_and } ;
+logical_and     = equality { "and" equality } ;
+equality        = comparison { ( "==" | "!=" ) comparison } ;
+comparison      = coalesce { ( "<" | "<=" | ">" | ">=" ) coalesce } ;
+coalesce        = additive [ "??" coalesce ] ;
+additive        = multiplicative { ( "+" | "-" ) multiplicative } ;
+multiplicative  = unary { ( "*" | "/" | "%" ) unary } ;
+unary           = ( "!" | "-" ) unary | postfix ;
+postfix         = primary { call_suffix | member_suffix | index_suffix | "?" } ;
+call_suffix     = "(" [ argument_list ] ")" ;
+member_suffix   = "." IDENT [ "(" [ argument_list ] ")" ] ;
+index_suffix    = "[" expression "]" ;
+argument_list   = argument { "," argument } [ "," ] ;
+argument        = [ "&" ] expression ;
+```
+
+Calls, method calls, field access and indexing can be chained. Logical operators short-circuit. The parser's `??` operator is right-associative. Postfix `?` propagates an `Err` or missing optional from a function that returns the corresponding result/optional type.
+
+## 5. Primary expressions
+
+```ebnf
+primary         = INT | FLOAT | STRING | INTERPOLATED_STRING
+                | "true" | "false" | "null" | "self" | IDENT
+                | "(" expression ")"
+                | array_or_map_literal
+                | struct_literal
+                | lambda
+                | match_expression ;
+
+array_or_map_literal
+                = "[" "]"
+                | "[" ":" "]"
+                | "[" expression { "," expression } [ "," ] "]"
+                | "[" expression ":" expression
+                    { "," expression ":" expression } [ "," ] "]" ;
+
+struct_literal  = IDENT "{" IDENT ":" expression
+                    { [ "," ] IDENT ":" expression } [ "," ] "}" ;
+
+lambda          = "fn" "(" [ lambda_parameters ] ")"
+                  [ "->" type ] ( "=>" expression | block ) ;
+lambda_parameters
+                = lambda_parameter { "," lambda_parameter } [ "," ] ;
+lambda_parameter
+                = IDENT [ ":" type ] ;
+
+match_expression
+                = "match" expression "{"
+                    { pattern [ "if" expression ] "=>" ( expression | block )
+                      ( "," | implicit_semicolon ) }
+                  "}" ;
+```
+
+The empty map literal is `[:]`; the empty array literal is `[]`. Non-empty array and map literals share the bracket syntax and are distinguished by a colon after the first expression. Struct literals use named fields. The parser's struct-literal lookahead is contextual; parentheses, call arguments, indexes and collection literals explicitly permit them.
+
+## 6. Patterns
+
+```ebnf
+pattern         = "_"
+                | INT
+                | "-" INT
+                | STRING
+                | "true"
+                | "false"
+                | "null"
+                | IDENT
+                | IDENT "." IDENT
+                | IDENT "(" [ pattern_list ] ")" ;
+pattern_list    = pattern { "," pattern } [ "," ] ;
+```
+
+A bare identifier pattern is a binding unless semantic analysis resolves it as a unit enum variant. A qualified or payload-carrying enum pattern is treated as a variant. The checker, not the parser, determines whether the match is exhaustive and whether arms are unreachable.
+
+## 7. Lexical rules and semicolon insertion
+
+- Identifiers are ASCII letters or underscore followed by ASCII letters, digits or underscore. Non-ASCII characters are currently rejected outside strings and comments.
+- Whitespace includes spaces, tabs, carriage returns and line feeds.
+- Line comments start with `//`. Block comments use `/* ... */` and may nest.
+- Doc comments use `///` and attach to the next declaration/field/variant where supported.
+- String escapes currently include `\\n`, `\\r`, `\\t`, `\\0`, `\\"`, `\\\\`, `\\{` and `\\}`. Interpolated strings use `{expression}`.
+- Integer literals support decimal and base-prefixed forms recognized by the lexer. Floating-point literals include decimal fractions and exponent notation.
+- A newline inserts a semicolon after an identifier, literal, `true`, `false`, `null`, `self`, `return`, `break`, `continue`, closing delimiter, or postfix `?`, unless the current delimiter context suppresses insertion or the next non-comment token begins a dot-method continuation.
+- Closing a brace also inserts a semicolon before `}` when the preceding token can end a statement.
+- Explicit `;` remains supported. Newlines are not generally statement separators inside parentheses or brackets.
+
+These rules describe the current lexer implementation, including its Go-style automatic semicolon insertion. They should be treated as draft until lexer unit tests cover every edge case.
+
+## 8. Current restrictions and reserved syntax
+
+- Nested named functions are rejected; use a closure expression instead.
+- Closure parameters require explicit or inferred parameter syntax supported by the closure parser, but closure parameters cannot be `var`.
+- `self` is allowed only as the first parameter of a method in an `impl` block; `var self` marks a mutating method.
+- `pub` is reserved but not implemented as visibility.
+- The lexer recognizes `&` primarily for `&place` arguments; it is not a general reference operator.
+- The current grammar has no `async`, `await`, `defer`, `unsafe`, raw pointer, tuple, slice, set, macro or module visibility syntax.
+
+## 9. What this draft does not specify yet
+
+Grammar alone does not define numeric conversions, overflow behavior, Unicode/grapheme semantics, evaluation order, generic trait coherence, module privacy, ABI, resource cleanup, concurrency or bytecode compatibility. These require normative semantic sections and conformance tests before a stable 1.0 language specification can be declared.
+
+See [language-design.md](language-design.md), [architecture.md](architecture.md), [memory-model.md](memory-model.md), [generics.md](generics.md) and [error-handling.md](error-handling.md).
