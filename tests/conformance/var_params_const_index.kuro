@@ -1,0 +1,53 @@
+// Elements of one array at distinct constant indices are disjoint places, so they can be
+// passed to `var` parameters in one call (docs/memory-model.md).
+const LAST: Int = 2
+
+struct Pair {
+    xs: [Int]
+}
+
+impl Pair {
+    fn take(var self, var into: Int) {
+        into = self.xs[0]
+        self.xs[0] = 0
+    }
+}
+
+fn swap<T>(var a: T, var b: T) {
+    let t = a
+    a = b
+    b = t
+}
+
+fn bump_both(var a: Int, var b: Int) {
+    a += 1
+    b += 10
+}
+
+fn main() {
+    var xs = [1, 2, 3]
+    swap(&xs[0], &xs[LAST])
+    print(xs)
+    bump_both(&xs[1], &xs[0])
+    print(xs)
+
+    var grid = [[1, 2], [3, 4]]
+    swap(&grid[0][1], &grid[1][0])
+    print(grid)
+    swap(&grid[0], &grid[1])
+    print(grid)
+
+    var ps = [Pair { xs: [7, 8] }, Pair { xs: [9] }]
+    swap(&ps[0].xs[0], &ps[0].xs[1])
+    print(ps[0].xs)
+
+    var dst = [0, 0]
+    var p = Pair { xs: [5] }
+    p.take(&dst[1])
+    print(dst)
+    print(p.xs)
+
+    // bounds are still checked when each access begins, in argument order
+    bump_both(&xs[0], &xs[7])
+    print("unreachable")
+}

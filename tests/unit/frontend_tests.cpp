@@ -116,6 +116,10 @@ print(twice(Sq { s: 2.0 }))
     {"var parameter call", "fn bump(var n: Int) { n += 1 }\nvar n = 1\nbump(&n)\nprint(n)\n", {}, true},
     {"var parameter needs &", "fn bump(var n: Int) { n += 1 }\nvar n = 1\nbump(n)\n", {"must be a place written with '&'"}, false},
     {"exclusivity", "fn two(var a: Int, var b: Int) {}\nvar n = 1\ntwo(&n, &n)\n", {"overlapping mutable accesses"}, false},
+    {"exclusivity: distinct constant indices", "const K: Int = 2\nfn two(var a: Int, var b: Int) {}\nvar xs = [1, 2, 3]\ntwo(&xs[0], &xs[K])\n", {}, true},
+    {"exclusivity: equal constant indices", "const K: Int = 0\nfn two(var a: Int, var b: Int) {}\nvar xs = [1, 2]\ntwo(&xs[0], &xs[K])\n", {"overlapping mutable accesses"}, false},
+    {"exclusivity: run-time index", "fn two(var a: Int, var b: Int) {}\nvar xs = [1, 2]\nvar i = 1\ntwo(&xs[0], &xs[i])\n", {"overlapping mutable accesses"}, false},
+    {"exclusivity: element and its array", "fn two(var a: [Int], var b: Int) {}\nvar g = [[1]]\ntwo(&g[0], &g[0][0])\n", {"overlapping mutable accesses"}, false},
     {"recovery restores struct literals", "struct P { x: Int }\nwhile let a = 1 {}\nlet p = P { x: 1 }\n",
      {"expected an expression (found 'let')"}, false},
     // These cases run without the prelude, so they declare a Result of the prelude's shape.

@@ -120,9 +120,12 @@ exclusivity ([Swift ownership manifesto](https://github.com/swiftlang/swift/blob
 enforces it entirely at compile time:
 
 - `&` arguments in one call, and a `var self` receiver, must not overlap. Two places overlap
-  unless they diverge at different fields of the same struct. Elements of the same array always
-  overlap, because indices are only known at run time: `swap(&xs[0], &xs[1])` is rejected (use a
-  method on the array, or copy one element first).
+  unless they diverge at different fields of the same struct, or at elements of the same array
+  whose indices are different compile-time constants (Int literals or Int `const`s):
+  `swap(&xs[0], &xs[1])` and `swap(&grid[0][1], &grid[1][0])` are accepted. An element with a
+  run-time index may alias any other element of its array, so `swap(&xs[i], &xs[j])` is rejected
+  (use a method on the array, or copy one element first). Bounds are still checked when each
+  access begins, in argument order.
 - A `&` argument must be a mutable place (a `var` variable, a `var` parameter, `var self`, or a
   field or array element of one) and must have exactly the parameter's type, because the call
   writes the value back. Map entries are not places, since the key may be missing.

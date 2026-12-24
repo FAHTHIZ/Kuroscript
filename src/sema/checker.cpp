@@ -1938,23 +1938,56 @@ private:
         for (std::size_t i = 0; i < e.args.size() && i < d->params.size(); ++i)
             if (d->params[i].is_var) ref_ok_.insert(e.args[i].get());
     }
-    // A storage location as a root symbol plus steps: field index, or -1 for an element.
-    struct Access { int root = -1; std::vector<int> steps; const Expr* e = nullptr; };
-    static bool access_of(const Expr& x, Access& a) {
+    // A storage location as a root symbol plus steps. A step is a struct field, or an array
+    // element whose index may be known at compile time (an Int literal or Int constant).
+    struct Step { int field = -1; bool known = false; std::int64_t index = 0; };
+    struct Access { int root = -1; std::vector<Step> steps; const Expr* e = nullptr; };
+    bool place_index(const Expr& x, std::int64_t& out) const {
         switch (x.kind) {
-            case Expr::Kind::Ident: if (x.ref != RefKind::Local) return false; a.root = x.temp_slot; return true;
-            case Expr::Kind::Field: if (!access_of(*x.left, a)) return false; a.steps.push_back(x.field_index); return true;
-            case Expr::Kind::Index: if (!access_of(*x.left, a)) return false; a.steps.push_back(-1); return true;
+            case Expr::Kind::Int: out = x.int_value; return true;
+            case Expr::Kind::Ident: {
+                if (x.ref != RefKind::Const || x.ref_id < 0 || static_cast<std::size_t>(x.ref_id) >= P.consts.size()) return false;
+                const ConstInfo& c = P.consts[static_cast<std::size_t>(x.ref_id)];
+                if (!c.type || is_error(c.type) || c.type->kind != TK::Int || c.value.kind != TK::Int) return false;
+                out = c.value.i;
+                return true;
+            }
             default: return false;
         }
     }
-    // Two accesses overlap unless they part at different fields of the same struct. Elements
-    // of one array always overlap: indices are not known statically.
+    bool access_of(const Expr& x, Access& a) const {
+        switch (x.kind) {
+            case Expr::Kind::Ident: if (x.ref != RefKind::Local) return false; a.root = x.temp_slot; return true;
+            case Expr::Kind::Field: {
+                if (!access_of(*x.left, a)) return false;
+                Step st; st.field = x.field_index; a.steps.push_back(st);
+                return true;
+            }
+            case Expr::Kind::Index: {
+                if (!access_of(*x.left, a)) return false;
+                Step st;
+                st.known = x.right && place_index(*x.right, st.index);
+                a.steps.push_back(st);
+                return true;
+            }
+            default: return false;
+        }
+    }
+    // Two accesses overlap unless they part at different fields of the same struct or at
+    // elements of the same array whose indices are distinct compile-time constants
+    // (`swap(&xs[0], &xs[1])`). Any element with a run-time index may alias any other element.
     static bool overlaps(const Access& a, const Access& b) {
         if (a.root != b.root) return false;
         for (std::size_t i = 0; i < a.steps.size() && i < b.steps.size(); ++i) {
-            if (a.steps[i] == -1 || b.steps[i] == -1) return true;
-            if (a.steps[i] != b.steps[i]) return false;
+            const Step& x = a.steps[i];
+            const Step& y = b.steps[i];
+            const bool xe = x.field < 0, ye = y.field < 0;
+            if (xe || ye) {
+                if (xe && ye && x.known && y.known && x.index != y.index) return false;
+                if (xe && ye && x.known && y.known) continue;
+                return true;
+            }
+            if (x.field != y.field) return false;
         }
         return true;
     }
@@ -1994,7 +2027,7 @@ private:
             for (std::size_t j = 0; j < i; ++j)
                 if (overlaps(acc[i], acc[j])) {
                     err(acc[i].e->span, "overlapping mutable accesses in one call",
-                        "each '&' argument (and a 'var self' receiver) needs exclusive access; pass distinct variables or fields, or copy one first");
+                        "each '&' argument (and a 'var self' receiver) needs exclusive access; pass distinct variables, fields or constant indices, or copy one first");
                     break;
                 }
         (void)any;
