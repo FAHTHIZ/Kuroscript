@@ -1,5 +1,6 @@
 #include "frontend/parser.hpp"
 
+#include <limits>
 #include <unordered_map>
 
 namespace kuro {
