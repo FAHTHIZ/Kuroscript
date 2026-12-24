@@ -146,11 +146,12 @@ Value string_array(const std::vector<std::string>& items) {
 
 // ---------------------------------------------------------------- construction
 VM::VM(const bc::Module& module, VMOptions options) : M(module), opt_(std::move(options)) {
-    // Zeroed memory is a valid array of null Values (VT::Null == 0); calloc lets the OS
-    // provide the pages lazily so large capacities cost nothing until used.
-    locals_ = static_cast<Value*>(std::calloc(opt_.max_locals, sizeof(Value)));
-    stack_ = static_cast<Value*>(std::calloc(opt_.max_stack, sizeof(Value)));
-    if (!locals_ || !stack_) throw std::bad_alloc();
+    // Value is non-trivial C++17 storage: its constructors must run before any slot is read
+    // or assigned. Construct the full bounded arrays instead of relying on calloc's zero bits.
+    local_storage_ = std::make_unique<Value[]>(opt_.max_locals);
+    stack_storage_ = std::make_unique<Value[]>(opt_.max_stack);
+    locals_ = local_storage_.get();
+    stack_ = stack_storage_.get();
     locals_end_ = locals_ + opt_.max_locals;
     stack_end_ = stack_ + opt_.max_stack;
     sp_ = stack_;
@@ -172,9 +173,8 @@ VM::VM(const bc::Module& module, VMOptions options) : M(module), opt_(std::move(
 }
 
 VM::~VM() {
+    // Clear live values before the owning arrays destroy every constructed slot.
     reset();
-    std::free(locals_);
-    std::free(stack_);
 }
 
 void VM::reset() {
