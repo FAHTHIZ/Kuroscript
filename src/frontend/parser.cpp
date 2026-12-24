@@ -630,6 +630,15 @@ private:
         return e;
     }
     ExprP unary() {
+        // The magnitude 2^63 cannot be represented by a positive Int, but its negative
+        // is exactly INT64_MIN. Consume that one token pair as a signed literal.
+        if (check(Tok::Minus) && peek(1).type == Tok::IntMinMagnitude) {
+            const Token& minus = advance();
+            const Token& magnitude = advance();
+            auto value = make(Expr::Kind::Int, span_from(minus.span, magnitude.span));
+            value->int_value = std::numeric_limits<std::int64_t>::min();
+            return value;
+        }
         if (check(Tok::Bang) || check(Tok::Minus)) {
             const Token& op = advance();
             auto r = make(Expr::Kind::Unary, op.span);
@@ -722,6 +731,9 @@ private:
         const Token& t = peek();
         switch (t.type) {
             case Tok::Int: { advance(); auto e = make(Expr::Kind::Int, t.span); e->int_value = t.int_value; return e; }
+            case Tok::IntMinMagnitude:
+                error(t, "integer literal magnitude 9223372036854775808 requires a leading '-'",
+                      "the minimum representable Int is -9223372036854775808");
             case Tok::Float: { advance(); auto e = make(Expr::Kind::Float, t.span); e->float_value = t.float_value; return e; }
             case Tok::String: { advance(); auto e = make(Expr::Kind::String, t.span); e->text = t.text; return e; }
             case Tok::InterpString: { advance(); return interpolation(t); }
@@ -859,10 +871,14 @@ private:
         const Token& t = peek();
         p->span = t.span;
         if (t.type == Tok::Ident && t.text == "_") { advance(); p->kind = Pattern::Kind::Wildcard; return p; }
-        if (t.type == Tok::Int || (t.type == Tok::Minus && peek(1).type == Tok::Int)) {
+        if (t.type == Tok::Int || (t.type == Tok::Minus &&
+            (peek(1).type == Tok::Int || peek(1).type == Tok::IntMinMagnitude))) {
             const bool neg = match(Tok::Minus);
             const Token& v = advance();
-            p->kind = Pattern::Kind::Int; p->int_value = neg ? -v.int_value : v.int_value;
+            p->kind = Pattern::Kind::Int;
+            p->int_value = v.type == Tok::IntMinMagnitude
+                ? std::numeric_limits<std::int64_t>::min()
+                : neg ? -v.int_value : v.int_value;
             return p;
         }
         if (t.type == Tok::String) { advance(); p->kind = Pattern::Kind::String; p->string_value = t.text; return p; }
