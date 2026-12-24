@@ -89,7 +89,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="kuro-fuzz-") as temp:
         directory = pathlib.Path(temp)
         source = directory / "fuzz.kuro"
-        for index, data in enumerate(source_cases()):
+        sources = source_cases()
+        for data in sources:
             source.write_bytes(data)
             run("check", str(source))
 
@@ -102,11 +103,12 @@ def main() -> int:
             raise AssertionError("compiler produced an invalid bytecode seed")
 
         mutant = directory / "mutant.kbc"
-        for data in bytecode_cases(base):
+        bytecodes = bytecode_cases(base)
+        for data in bytecodes:
             mutant.write_bytes(data)
             run("disasm", str(mutant))
 
-    print("Fuzz smoke: 78 source inputs and 110 bytecode inputs handled without crashes or hangs.")
+    print(f"Fuzz smoke: {len(sources)} source inputs and {len(bytecodes)} bytecode inputs handled without crashes or hangs.")
     return 0
 
 
