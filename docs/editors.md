@@ -42,6 +42,20 @@ file-types = ["kuro"]
 language-servers = ["kuro"]
 ```
 
+## Imported-file invalidation
+
+Open documents are compiler overlays shared by the language server's compilation pipeline. When
+an open file changes, the server reanalyzes every open document so importers receive fresh
+diagnostics and semantic data (hover, completion, definition, references and rename). When an
+overlay is closed, the server removes it and reanalyzes remaining documents against the saved
+file on disk. A `workspace/didChangeWatchedFiles` notification also triggers a workspace-wide
+reanalysis for dependencies changed outside the editor.
+
+This deliberately favors correctness over incremental speed: the server currently recompiles
+the open documents rather than maintaining a dependency graph and invalidating only affected
+modules. A future workspace index should make that process incremental without allowing stale
+semantic snapshots.
+
 ## Limitations
 
 - While a file has parse errors, hover/completion use the last version that parsed.
