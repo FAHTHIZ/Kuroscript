@@ -5,6 +5,7 @@
 #include "runtime/value.hpp"
 
 #include <chrono>
+#include <memory>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -75,6 +76,10 @@ private:
     std::vector<Value> constants_;
     std::vector<std::vector<Value>> unit_enums_;
     std::vector<Frame> frames_;
+    // Value has non-trivial constructors/destruction. Own real Value arrays rather than
+    // treating zeroed malloc/calloc storage as if C++ objects already existed there.
+    std::unique_ptr<Value[]> local_storage_;
+    std::unique_ptr<Value[]> stack_storage_;
     Value* locals_ = nullptr;
     Value* locals_end_ = nullptr;
     Value* stack_ = nullptr;
