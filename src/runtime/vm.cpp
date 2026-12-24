@@ -189,7 +189,12 @@ void VM::push_frame(const bc::Function& fn, std::int32_t argc, const FnObj* clos
     Value* base = frames_.empty() ? locals_ : frames_.back().locals + frames_.back().fn->num_locals;
     if (frames_.size() >= opt_.max_frames)
         fail("stack overflow: recursion is deeper than " + std::to_string(opt_.max_frames) + " calls");
-    if (base + fn.num_locals > locals_end_ || sp_ + fn.max_stack + 1 > stack_end_)
+    // Compare remaining element counts before forming end pointers. Adding an unchecked
+    // frame/stack size to a pointer could itself be undefined when a call exceeds the array.
+    if (base > locals_end_ || static_cast<std::size_t>(fn.num_locals) >
+                                  static_cast<std::size_t>(locals_end_ - base) ||
+        sp_ > stack_end_ || static_cast<std::size_t>(fn.max_stack) + 1 >
+                                static_cast<std::size_t>(stack_end_ - sp_))
         fail("stack overflow: out of stack space");
     Value* args = sp_ - argc;
     for (std::int32_t i = 0; i < argc; ++i) base[i] = std::move(args[i]);
