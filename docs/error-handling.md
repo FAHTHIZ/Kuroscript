@@ -173,6 +173,45 @@ Load t; EnumField 0`. The native backend emits `if (t.tag == 1) return mkN_1(std
 There is no unwinding and no hidden allocation. The cost is one tag test, the same as the
 `match` you would otherwise write by hand.
 
+## Loops over optionals: `while let`
+
+`while let name = expression { ... }` repeats its block for as long as an optional expression
+produces a value, binding the unwrapped value to an immutable `name` that is visible only inside
+the block. The expression is evaluated again before every iteration (also after `continue`), so it
+is usually a call that makes progress, such as `pop()` or an iterator-like `var self` method. A
+non-optional expression is an error: `'while let' requires an optional value, found Int`.
+
+```kuro
+struct Lines {
+    items: [String]
+    at: Int
+}
+
+impl Lines {
+    fn next(var self) -> String? {
+        if self.at >= self.items.len() { return null }
+        self.at += 1
+        return self.items[self.at - 1]
+    }
+}
+
+var input = Lines { items: ["3", "x", "4"], at: 0 }
+var sum = 0
+while let line = input.next() {
+    let n = parse_int(line) ?? 0
+    sum += n
+}
+print(sum)
+```
+
+Output:
+
+```text
+7
+```
+
+To loop while a `Result` is `Ok`, turn it into an optional with `.ok()`: `while let v = step().ok()`.
+
 ## Why this design
 
 - **Errors are values, and propagation is marked.** Swift's rationale argues for "marked
@@ -208,4 +247,3 @@ There is no unwinding and no hidden allocation. The cost is one tag test, the sa
 - A standard `Error` trait (message plus optional cause) and error types for the I/O built-ins.
   Today `read_file` and `parse_int` return optionals, which say that something failed but not why.
 - `try`-blocks or `catch` sugar for handling several fallible steps locally.
-- `while let`, which would also make optional and `Result` loops shorter.

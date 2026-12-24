@@ -57,7 +57,7 @@ stack trace and exit with status 1.
 
 - **Language:** `let`/`var`, Int/Float/Bool/String, arrays, sorted maps, structs, enums with
   payloads, `impl` methods (including `var self` mutating methods), `match` with exhaustiveness
-  checking, optionals (`T?`, `??`, `if let`), closures, `const` with compile-time evaluation,
+  checking, optionals (`T?`, `??`, `if let`, `while let`), closures, `const` with compile-time evaluation,
   string interpolation, `test` blocks, relative `import "file.kuro"`.
   Generics with trait bounds (`fn largest<T: Ord>(xs: [T]) -> T?`), user traits and
   conditional `impl ... where T: Bound`, compiled by monomorphization

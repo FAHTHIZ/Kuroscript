@@ -1447,6 +1447,24 @@ private:
                 --ctx->loop_depth;
                 return;
             }
+            case Stmt::Kind::WhileLet: {
+                TypeP t = expr(*s.expr, nullptr);
+                TypeP inner = T.error_t();
+                if (!is_error(t)) {
+                    if (t->kind != TK::Optional) err(s.expr->span, "'while let' requires an optional value, found " + type_name(t),
+                                                     "use a plain 'while' loop with a Bool condition");
+                    else inner = t->a;
+                }
+                s.type = inner;
+                ++ctx->loop_depth;
+                push_scope(s.body.close);
+                const int id = declare(s.name, inner, false, s.name_span);
+                s.slot = syms[static_cast<std::size_t>(id)].slot;
+                block_body(s.body);
+                pop_scope();
+                --ctx->loop_depth;
+                return;
+            }
             case Stmt::Kind::For: return for_stmt(s);
             case Stmt::Kind::Return: {
                 if (ctx->infer_ret) {

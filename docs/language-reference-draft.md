@@ -105,7 +105,7 @@ let_statement   = ( "let" | "var" ) IDENT [ ":" type ]
 
 if_statement    = "if" ( expression | "let" IDENT "=" expression )
                   block [ "else" ( block | if_statement ) ] ;
-while_statement = "while" expression block ;
+while_statement = "while" ( expression | "let" IDENT "=" expression ) block ;
 for_statement   = "for" IDENT "in" expression
                   [ ( ".." | "..=" ) expression ] block ;
 
@@ -118,7 +118,22 @@ assign_op       = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 terminator      = ";" | implicit_semicolon ;
 ```
 
-A `let` binding is immutable and a `var` binding is mutable. Both require an initializer. Assignment targets must be valid places. `var` function parameters are a separate value-result feature: call sites pass `&place`, and closure parameters may not be declared `var`. The parser also supports `if let name = optional` for optional/enum case binding.
+A `let` binding is immutable and a `var` binding is mutable. Both require an initializer. Assignment targets must be valid places. `var` function parameters are a separate value-result feature: call sites pass `&place`, and closure parameters may not be declared `var`. `if let name = expression` and `while let name = expression` require an optional (`T?`) expression. `if let` runs its block once with `name` bound to the unwrapped value when the expression is not null. `while let` evaluates the expression before every iteration, including after `continue`, and stops when it is null. In both forms `name` is an immutable `T` that is visible only inside the block.
+
+```kuro
+var stack = [1, 2, 3]
+var total = 0
+while let top = stack.pop() {
+    total += top
+}
+print(total)
+```
+
+Output:
+
+```text
+6
+```
 
 ## 4. Expressions and precedence
 

@@ -1,0 +1,81 @@
+// `while let` loops until an optional expression is null, binding the value each time.
+struct Counter {
+    n: Int
+    limit: Int
+}
+
+impl Counter {
+    fn next(var self) -> Int? {
+        if self.n >= self.limit { return null }
+        self.n += 1
+        return self.n
+    }
+}
+
+fn countdown(from: Int) -> Int? {
+    if from <= 0 { return null }
+    return from - 1
+}
+
+fn drain<T: Show>(xs: [T]) -> Int {
+    var rest = xs
+    var n = 0
+    while let x = rest.pop() {
+        print("drain {x}")
+        n += 1
+    }
+    return n
+}
+
+fn main() {
+    // Draining a stack: the condition mutates the array on every iteration.
+    var stack = [1, 2, 3, 4]
+    var total = 0
+    while let top = stack.pop() {
+        total += top
+        print("popped {top}, left {stack.len()}")
+    }
+    print("total {total}")
+
+    // `var self` method calls in the condition.
+    var c = Counter { n: 0, limit: 3 }
+    while let v = c.next() {
+        print("counter {v}")
+    }
+    print("counter stopped at {c.n}")
+
+    // `break` and `continue` inside the body.
+    var queue = [10, 11, 12, 13, 14, 15]
+    var seen: [Int] = []
+    while let x = queue.pop() {
+        if x % 2 == 0 { continue }
+        if x == 11 { break }
+        seen.push(x)
+    }
+    print("seen {seen}, queue {queue}")
+
+    // Re-binding from the previous value, and a nested loop.
+    var cur: Int? = 3
+    while let n = cur {
+        var inner = [n, n * 10]
+        while let m = inner.pop() {
+            print("  {n}: {m}")
+        }
+        cur = countdown(n)
+    }
+
+    // String optionals and maps.
+    let names = ["a": "alpha", "b": "beta"]
+    var keys = ["b", "z", "a"]
+    while let k = keys.pop() {
+        print("{k} -> {names.get(k) ?? "?"}")
+    }
+
+    // The loop never runs when the first value is null.
+    var empty: [String] = []
+    while let s = empty.pop() {
+        print("unreachable {s}")
+    }
+    print("drained {drain(["x", "y"])} strings and {drain([true])} bools")
+    print("done")
+}

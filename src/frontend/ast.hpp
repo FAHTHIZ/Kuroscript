@@ -117,7 +117,7 @@ struct Expr {
 };
 
 struct Stmt {
-    enum class Kind { Let, Expr, Assign, If, IfLet, While, For, Return, Break, Continue, Block };
+    enum class Kind { Let, Expr, Assign, If, IfLet, While, WhileLet, For, Return, Break, Continue, Block };
     Kind kind = Kind::Expr;
     Span span;
 

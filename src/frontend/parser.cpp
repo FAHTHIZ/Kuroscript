@@ -455,7 +455,14 @@ private:
             case Tok::If: return if_statement();
             case Tok::While: {
                 advance();
-                s->kind = Stmt::Kind::While;
+                if (match(Tok::Let)) {
+                    s->kind = Stmt::Kind::WhileLet;
+                    const Token& name = expect(Tok::Ident, "expected a name after 'while let'");
+                    s->name = name.text; s->name_span = name.span;
+                    expect(Tok::Eq, "expected '=' after 'while let " + name.text + "'");
+                } else {
+                    s->kind = Stmt::Kind::While;
+                }
                 s->expr = condition();
                 s->body = condition_block();
                 match(Tok::Semicolon);

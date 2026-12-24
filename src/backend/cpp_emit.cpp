@@ -399,6 +399,18 @@ private:
                 close();
                 return;
             }
+            case Stmt::Kind::WhileLet: {
+                open("while (true) {");
+                Val o = expr(*s.expr);
+                std::string name = o.code;
+                if (!o.temp) { name = fresh(); w("const auto& " + name + " = " + o.code + ";"); }
+                const bool optional = s.expr->type && s.expr->type->kind == TK::Optional;
+                if (optional) w("if (!" + name + ".has_value()) break;");
+                w(ctype(s.type) + " " + var(s.slot, s.name) + " = " + (optional ? "*" : "") + (o.temp ? "std::move(" + name + ")" : name) + ";");
+                block(s.body);
+                close();
+                return;
+            }
             case Stmt::Kind::For: return for_stmt(s);
             case Stmt::Kind::Return: {
                 if (!s.expr) { w("return;"); return; }

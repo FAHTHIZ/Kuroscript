@@ -289,9 +289,14 @@ def main() -> int:
         result = subprocess.run([str(BINARY), "run", str(source)], capture_output=True, text=True, timeout=10, check=False)
         require(result.returncode == 0 and result.stdout == "2\n", f"user Result: {result.stdout}{result.stderr}")
         # a parse error inside a `while` condition must not disable struct literals afterwards
-        source.write_text("struct P {\n    x: Int\n}\nfn main() {\n    while let a = 1 {\n    }\n    let p = P { x: 1 }\n    print(p)\n}\n", encoding="utf-8")
+        source.write_text("struct P {\n    x: Int\n}\nfn main() {\n    while var a = 1 {\n    }\n    let p = P { x: 1 }\n    print(p)\n}\n", encoding="utf-8")
         result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)
-        require("1 error found" in result.stderr, f"parser recovery: {result.stderr}")
+        require("1 error found" in result.stderr and "parser error" in result.stderr, f"parser recovery: {result.stderr}")
+        # `while let` bindings take part in the unused-variable lint
+        source.write_text("fn main() {\n    var xs = [1]\n    while let x = xs.pop() {\n    }\n    var ys = [2]\n    while let _y = ys.pop() {\n    }\n}\n", encoding="utf-8")
+        result = subprocess.run([str(BINARY), "check", str(source)], capture_output=True, text=True, timeout=10, check=False)
+        require(result.returncode == 0 and "unused variable 'x'" in result.stderr and "'_y'" not in result.stderr,
+                f"while let lint: {result.stderr}")
         # disjoint fields of one struct may be passed together
         source.write_text("fn bump(var n: Int) {\n    n += 1\n}\nfn two(var a: Int, var b: Int) {\n}\nfn opt(var x: Int?) {\n}\nstruct P {\n    x: Int\n    y: Int\n}\nfn main() {\n    var p = P { x: 1, y: 1 }\n    two(&p.x, &p.y)\n    bump(&p.x)\n    print(p)\n}\n", encoding="utf-8")
         result = subprocess.run([str(BINARY), "run", str(source)], capture_output=True, text=True, timeout=10, check=False)

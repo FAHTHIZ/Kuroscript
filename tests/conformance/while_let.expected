@@ -1,0 +1,28 @@
+popped 4, left 3
+popped 3, left 2
+popped 2, left 1
+popped 1, left 0
+total 10
+counter 1
+counter 2
+counter 3
+counter stopped at 3
+seen [15, 13], queue [10]
+  3: 30
+  3: 3
+  2: 20
+  2: 2
+  1: 10
+  1: 1
+  0: 0
+  0: 0
+a -> alpha
+z -> ?
+b -> beta
+drain y
+drain x
+drain true
+drained 2 strings and 1 bools
+done
+--- stderr
+--- exit 0

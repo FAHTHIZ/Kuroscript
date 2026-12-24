@@ -195,6 +195,20 @@ private:
                 end_loop(top);
                 return;
             }
+            case Stmt::Kind::WhileLet: {
+                const std::size_t top = here();
+                expr(*s.expr);
+                emit(Op::Store, s.slot);
+                emit(Op::Load, s.slot);
+                emit(Op::IsNull);
+                const std::size_t to_end = emit(Op::JumpIfTrue);
+                loops_.emplace_back();
+                block(s.body);
+                emit(Op::Jump, static_cast<std::int32_t>(top));
+                patch(to_end);
+                end_loop(top);
+                return;
+            }
             case Stmt::Kind::For: return for_stmt(s);
             case Stmt::Kind::Return:
                 if (s.expr) expr(*s.expr); else emit(Op::Null);
