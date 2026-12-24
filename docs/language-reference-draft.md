@@ -73,7 +73,7 @@ primary_type    = IDENT [ "<" type_list ">" ]
 
 Examples:
 
-```kuro
+```text
 Int
 String?
 [Float]
