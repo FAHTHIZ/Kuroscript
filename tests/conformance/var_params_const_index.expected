@@ -8,5 +8,5 @@
 --- stderr
 runtime error: index 7 is out of bounds for an array of length 3
   at main (var_params_const_index.kuro:51)
-  at <script> (var_params_const_index.kuro:19)
+  at <script> (var_params_const_index.kuro:27)
 --- exit 1

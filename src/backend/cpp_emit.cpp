@@ -337,7 +337,12 @@ private:
         open("void script_main() {");
         w("kr::Scope _k(\"<script>\", " + escape(file_of(P.root().file)) + ");");
         for (auto& s : P.root().statements) stmt(*s);
-        if (P.user_main >= 0) { sync(); w(fn_name(P.user_main) + "();"); }
+        if (P.user_main >= 0) {
+            // The implicit call is reported at `fn main`, not at the last line compiled before it.
+            if (const FnDecl* d = P.fns[static_cast<std::size_t>(P.user_main)].decl) at(d->span);
+            sync();
+            w(fn_name(P.user_main) + "();");
+        }
         close();
         o << text << "\n";
     }

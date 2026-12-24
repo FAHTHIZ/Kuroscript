@@ -44,6 +44,8 @@ public:
         begin(f, P.main_slots);
         for (auto& s : P.root().statements) stmt(*s);
         if (P.user_main >= 0) {
+            // The implicit call is reported at `fn main`, not at the last line compiled before it.
+            if (const FnDecl* d = P.fns[static_cast<std::size_t>(P.user_main)].decl) at(d->span);
             emit(Op::Call, P.user_main, 0);
             emit(Op::Pop);
         }
