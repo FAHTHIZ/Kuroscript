@@ -1948,7 +1948,7 @@ private:
                 }
                 return set(e, T.string_t());
             }
-            case Expr::Kind::Ident: return ident(e);
+            case Expr::Kind::Ident: return ident(e, expected);
             case Expr::Kind::Unary: {
                 TypeP t = expr(*e.right, e.op == "!" ? T.bool_t() : expected);
                 if (is_error(t)) return set(e, t);
@@ -2097,7 +2097,67 @@ private:
         }
     }
 
-    TypeP ident(Expr& e) {
+    // A generic function used as a value: `identity<Int>`, or `identity` where a function type
+    // is expected (`let f: fn(Int) -> Int = identity`, an argument of type fn(T) -> U). The
+    // type parameters come from the explicit arguments or the expected type, and the value is
+    // the matching instance.
+    TypeP generic_fn_value(Expr& e, int tmpl, TypeP expected) {
+        const FnInfo f = P.fns[static_cast<std::size_t>(tmpl)];
+        const GenericFn g = gfns_[tmpl];
+        use(e.span, fn_def[static_cast<std::size_t>(tmpl)]);
+        const std::string what = "'" + e.text + "'";
+        if (has_var_params(f.decl)) {
+            err(e.span, "function " + what + " has 'var' parameters and cannot be used as a value",
+                "call it directly, or wrap it in a closure that returns the new value");
+            return T.error_t();
+        }
+        Subst s;
+        if (!e.type_args.empty()) {
+            if (e.type_args.size() != g.own_params.size()) {
+                const std::size_t want = g.own_params.size();
+                err(e.type_args.front()->span, what + " takes " + std::to_string(want) + " type argument" + (want == 1 ? "" : "s") + ", but " +
+                                                   std::to_string(e.type_args.size()) + (e.type_args.size() == 1 ? " was" : " were") + " given");
+                for (auto& t : e.type_args) resolve_type(t.get());
+                return T.error_t();
+            }
+            for (std::size_t i = 0; i < e.type_args.size(); ++i) {
+                TypeP a = resolve_type(e.type_args[i].get());
+                if (is_error(a)) return T.error_t();
+                s[g.own_params[i]->decl] = a;
+            }
+        } else if (expected && expected->kind == TK::Fn && expected->params.size() == f.params.size()) {
+            std::set<int> free;
+            for (TypeP p : g.own_params) free.insert(p->decl);
+            for (std::size_t i = 0; i < f.params.size(); ++i) unify(f.params[i], expected->params[i], s, free);
+            unify(f.ret, expected->a, s, free);
+        }
+        for (TypeP p : g.own_params) {
+            if (s.count(p->decl)) continue;
+            err(e.span, "cannot infer type parameter '" + p->name + "' of " + what + " used as a value",
+                "give the type arguments, for example: " + e.text + "<Int>, or annotate the expected function type");
+            return T.error_t();
+        }
+        for (TypeP p : g.own_params) {
+            std::string why;
+            TypeP a = s[p->decl];
+            if (is_error(a) || satisfies(p, a, &why)) continue;
+            err(e.span, what + " requires " + p->name + ": " + why + ", but " + type_name(a) + " does not implement '" + why + "'", bound_help(why));
+            return T.error_t();
+        }
+        e.ref = RefKind::Function; e.ref_id = tmpl;
+        bool concrete = true;
+        for (TypeP p : g.own_params) if (contains_param(s[p->decl])) concrete = false;
+        if (concrete) {
+            const int inst = instantiate_fn(tmpl, s, e.span);
+            if (inst < 0) return T.error_t();
+            e.ref_id = inst;
+        }
+        std::vector<TypeP> ps;
+        for (TypeP pt : f.params) ps.push_back(subst(pt, s, e.span));
+        return T.fn(ps, subst(f.ret, s, e.span));
+    }
+
+    TypeP ident(Expr& e, TypeP expected = nullptr) {
         if (ctx && !ctx->const_ctx) {
             const int id = lookup_in(ctx, e.text);
             if (id >= 0) {
@@ -2126,11 +2186,11 @@ private:
         }
         if (auto it = fn_index.find(e.text); it != fn_index.end()) {
             const FnInfo& f = P.fns[static_cast<std::size_t>(it->second)];
-            if (f.is_template) {
-                use(e.span, fn_def[static_cast<std::size_t>(it->second)]);
-                err(e.span, "generic function '" + e.text + "' cannot be used as a value yet",
-                    "wrap it in a closure with concrete types, for example: fn(x: Int) => " + e.text + "(x)");
-                return set(e, T.error_t());
+            if (f.is_template) return set(e, generic_fn_value(e, it->second, expected));
+            if (!e.type_args.empty()) {
+                err(e.type_args.front()->span, "type arguments can only be given to a generic function, and '" + e.text + "' is not one",
+                    "remove the '<...>'");
+                for (auto& t : e.type_args) resolve_type(t.get());
             }
             e.ref = RefKind::Function; e.ref_id = it->second;
             use(e.span, fn_def[static_cast<std::size_t>(it->second)]);

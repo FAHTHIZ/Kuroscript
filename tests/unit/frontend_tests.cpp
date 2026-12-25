@@ -194,6 +194,11 @@ print(twice(Sq { s: 2.0 }))
     {"type arguments on an unknown type", "let x = Foo<Int>.bar()\n", {"type arguments before '.' need a generic struct or enum, and 'Foo' is not one"}, false},
     {"type arguments fix the payload type", "enum M<T> { N, J(T) }\nlet x = M<Int>.J(\"s\")\n", {"argument 1 of variant 'M.J': expected Int, found String"}, false},
     {"type arguments are checked against bounds", "enum M<T: Ord> { N }\nstruct S {}\nlet x = M<S>.N\n", {"S does not implement 'Ord'"}, false},
+    {"generic function as a value", "fn id<T>(x: T) -> T { return x }\nlet f = id<Int>\nlet g: fn(String) -> String = id\nprint(f(1))\nprint(g(\"a\"))\nprint([1].map(id<Int>))\n", {}, true},
+    {"generic function value needs its type", "fn id<T>(x: T) -> T { return x }\nlet f = id\n", {"cannot infer type parameter 'T' of 'id' used as a value", "id<Int>"}, false},
+    {"generic function value with wrong type argument count", "fn id<T>(x: T) -> T { return x }\nlet f = id<Int, Int>\n", {"'id' takes 1 type argument, but 2 were given"}, false},
+    {"generic function value checks bounds", "fn big<T: Ord>(x: T) -> T { return x }\nstruct S {}\nlet f = big<S>\n", {"'big' requires T: Ord, but S does not implement 'Ord'"}, false},
+    {"type arguments on a plain function value", "fn inc(x: Int) -> Int { return x }\nlet f = inc<Int>\n", {"type arguments can only be given to a generic function, and 'inc' is not one"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

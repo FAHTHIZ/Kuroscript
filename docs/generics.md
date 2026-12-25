@@ -364,6 +364,33 @@ Output:
 n3
 ```
 
+A generic function used as a value needs its type arguments, given explicitly or taken from
+the expected function type; the value is that instance:
+
+```kuro
+fn identity<T>(x: T) -> T {
+    return x
+}
+
+fn wrap<T>(x: T) -> [T] {
+    return [x]
+}
+
+let f = identity<Int>
+let g: fn(String) -> [String] = wrap // T = String, from the annotation
+print(f(3))
+print(g("a"))
+print([1, 2].map(wrap<Int>))
+```
+
+Output:
+
+```text
+3
+["a"]
+[[1], [2]]
+```
+
 A generic struct or enum can take its type arguments before the `.` of a variant or a static
 method. Without them a bare unit variant needs an annotated binding, and a static method like
 `new()` has nothing to infer its parameter from:
@@ -406,7 +433,8 @@ false
   error.
 - Parsing: after a name, `<` starts type arguments when every argument starts like a type (a
   capitalized name, `[` or `fn`), the list closes with `>` and `(` follows on the same line
-  (after a capitalized name, `.` and a name may follow instead: `Maybe<Int>.Nothing`).
+  (after a capitalized name, `.` and a name may follow instead: `Maybe<Int>.Nothing`; after a
+  function name, `>` may also end the expression: a line break, `)`, `,`, `]` or `}`).
   Otherwise `<` is a comparison. `g(a < B, C > (d))` therefore reads as a call with type
   arguments; write such comparisons with parentheses. Rust avoids the question with `::<>`
   ([Rust reference: paths in expressions](https://doc.rust-lang.org/reference/paths.html#paths-in-expressions));
@@ -415,7 +443,6 @@ false
 
 ## Not implemented yet
 
-- Generic functions as values (wrap them in a closure with concrete types).
 - Trait objects / dynamic dispatch (`dyn Trait`), generic trait methods,
   associated types.
 - Inherent (non-trait) methods on primitive types. (Operator overloading is available through

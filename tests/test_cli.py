@@ -240,7 +240,7 @@ def main() -> int:
         ("trait A {\n    fn a(self) -> Int\n}\nstruct S {\n    x: Int\n}\nimpl A for S {\n    fn a(self) -> String {\n        return \"\"\n    }\n}\nfn main() {\n}\n",
          "method 'a' does not match its declaration in trait 'A'"),
         ("fn f<T>(x: T) -> Int {\n    return f([x])\n}\nfn main() {\n    print(f(1))\n}\n", "generic instantiation is too deep"),
-        ("fn f<T>(x: T) -> T {\n    return x\n}\nfn main() {\n    let g = f\n    print(g(1))\n}\n", "cannot be used as a value yet"),
+        ("fn f<T>(x: T) -> T {\n    return x\n}\nfn main() {\n    let g = f\n    print(g(1))\n}\n", "cannot infer type parameter 'T' of 'f' used as a value"),
         ("trait A {\n    fn a(self) -> Int\n}\nfn f<T>(x: T) -> Int {\n    return x.a()\n}\nfn main() {\n}\n", "add a bound: T: A"),
         ("enum M<T> {\n    J(T)\n    N\n}\nfn main() {\n    let m = M.N\n    print(m)\n}\n", "cannot infer the type arguments of 'M.N'"),
         ("impl Eq for Int {\n}\nfn main() {\n}\n", "'Eq' is a built-in trait"),

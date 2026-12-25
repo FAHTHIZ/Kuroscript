@@ -1,0 +1,67 @@
+// Generic functions as values: explicit type arguments (`identity<Int>`) or an expected
+// function type pick the instance; identical on both backends.
+fn identity<T>(x: T) -> T {
+    return x
+}
+
+fn pair<A, B>(a: A, b: B) -> (A, B) {
+    return (a, b)
+}
+
+fn largest<T: Ord>(xs: [T]) -> T? {
+    var best: T? = null
+    for x in xs {
+        if let b = best {
+            if x > b {
+                best = x
+            }
+        } else {
+            best = x
+        }
+    }
+    return best
+}
+
+fn apply<T, U>(f: fn(T) -> U, x: T) -> U {
+    return f(x)
+}
+
+fn twice<T>(f: fn(T) -> T, x: T) -> T {
+    return f(f(x))
+}
+
+fn inc(x: Int) -> Int {
+    return x + 1
+}
+
+fn wrap<T>(x: T) -> [T] {
+    return [x]
+}
+
+// Inside a generic function the instance is chosen per caller.
+fn wrap_all<T>(xs: [T]) -> [[T]] {
+    let w = wrap<T>
+    return xs.map(w)
+}
+
+fn main() {
+    let f = identity<Int>
+    print(f(3))
+    let g: fn(String) -> String = identity
+    print(g("hi"))
+    let p = pair<Int, Bool>
+    print(p(1, true))
+    print([1, 2, 3].map(identity<Int>))
+    print([[3, 1], [2], []].map(largest<Int>))
+    print(apply(wrap<String>, "x"))
+    print(twice(identity<Float>, 2.5))
+    let fs = [inc, identity<Int>]
+    print(fs[0](9) + fs[1](9))
+    print(wrap_all(["a", "b"]))
+    let h: fn([String]) -> String? = largest
+    print(h(["b", "c", "a"]) ?? "")
+    // comparisons with capitalized operands are unaffected
+    let a = 1
+    let Big = 2
+    print(a < Big)
+}

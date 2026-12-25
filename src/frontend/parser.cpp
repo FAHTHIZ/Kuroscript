@@ -848,7 +848,15 @@ private:
                     if (--angle == 0) {
                         const Token& n = peek(k + 1);
                         if (after_type && n.type == Tok::Dot && !n.newline_before && peek(k + 2).type == Tok::Ident) return true;
-                        return n.type == Tok::LParen && !n.newline_before;
+                        if (n.type == Tok::LParen && !n.newline_before) return true;
+                        // A generic function as a value, `identity<Int>`: '>' ends the expression.
+                        if (!after_type) {
+                            switch (n.type) {
+                                case Tok::RParen: case Tok::Comma: case Tok::RBracket: case Tok::RBrace: case Tok::Semicolon: case Tok::Eof: return true;
+                                default: return n.newline_before;
+                            }
+                        }
+                        return false;
                     }
                     break;
                 case Tok::Comma: if (angle == 1 && paren == 0) arg_start = true; break;

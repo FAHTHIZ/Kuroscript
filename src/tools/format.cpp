@@ -136,7 +136,8 @@ std::vector<bool> generic_brackets(const std::vector<Token>& toks) {
                                       toks[static_cast<std::size_t>(kw)].type == Tok::Enum);
         const std::string& name = toks[static_cast<std::size_t>(n)].text;
         // A lowercase name is a call with explicit type arguments (`f<Int>(x)`) only in the
-        // form the parser accepts: every argument starts like a type and '>' is followed by '('.
+        // form the parser accepts: every argument starts like a type and '>' is followed by '('
+        // or ends the expression.
         const bool call_form = !decl && (name.empty() || !std::isupper(static_cast<unsigned char>(name[0])));
         // find the matching '>' through tokens that can appear in a type
         int depth = 0;
@@ -154,8 +155,14 @@ std::vector<bool> generic_brackets(const std::vector<Token>& toks) {
         }
         if (close == 0) continue;
         if (call_form) {
-            const bool paren = close + 1 < toks.size() && toks[close + 1].type == Tok::LParen &&
-                               toks[close + 1].span.line == toks[close].span.line;
+            // ... or '>' ends the expression: a generic function as a value (`identity<Int>`).
+            bool paren = close + 1 >= toks.size() || toks[close + 1].span.line > toks[close].span.line;
+            if (!paren) {
+                switch (toks[close + 1].type) {
+                    case Tok::LParen: case Tok::RParen: case Tok::Comma: case Tok::RBracket: case Tok::RBrace: case Tok::Semicolon: paren = true; break;
+                    default: break;
+                }
+            }
             bool typeish = paren;
             int d = 0;
             bool start = true;
@@ -253,7 +260,10 @@ FormatResult format_source(const std::string& source) {
             if (prev_code && t.type != Tok::Comment && !is_close(t.type)) {
                 const Tok pt = prev_code->type;
                 const bool ended_stmt = prev_code_ends || pt == Tok::LBrace || pt == Tok::LParen ||
-                                        pt == Tok::LBracket || pt == Tok::Comma;
+                                        pt == Tok::LBracket || pt == Tok::Comma ||
+                                        // a closing generic '>' ends a type or `identity<Int>`; no
+                                        // implicit semicolon follows it
+                                        (pt == Tok::Gt && generic[static_cast<std::size_t>(prev_code - toks.data())]);
                 if (!ended_stmt) ++levels;
             }
             if (pending_blank && !prev_line_ended_open && !is_close(t.type)) out += '\n';
