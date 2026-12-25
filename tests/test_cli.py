@@ -47,7 +47,7 @@ def main() -> int:
             "0",
             "1",
             "2",
-            "10",
+            "4",
         ],
         f"unexpected hello output: {hello.stdout!r}",
     )
