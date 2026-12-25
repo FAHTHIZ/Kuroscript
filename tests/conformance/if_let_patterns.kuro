@@ -1,0 +1,75 @@
+// 'if let' and 'while let' with patterns: variants, Results, structs, tuples, or-patterns, ranges; identical on both backends.
+
+enum Shape {
+    Circle(Int)
+    Rect(Int, Int)
+    Dot
+}
+
+struct Point {
+    x: Int
+    y: Int
+}
+
+fn parse_digit(s: String) -> Result<Int, String> {
+    if s == "7" {
+        return Result.Ok(7)
+    }
+    return Result.Err("not a digit: {s}")
+}
+
+fn describe(s: Shape) -> String {
+    if let Circle(r) = s {
+        return "circle {r}"
+    } else if let Rect(w, h) = s {
+        return "rect {w}x{h}"
+    } else {
+        return "something else"
+    }
+}
+
+print(describe(Shape.Circle(2)))
+print(describe(Shape.Rect(3, 4)))
+print(describe(Shape.Dot))
+
+if let Ok(v) = parse_digit("7") {
+    print("parsed {v}")
+}
+if let Err(e) = parse_digit("x") {
+    print(e)
+}
+if let Point { x: 0, y } = (Point { x: 0, y: 5 }) {
+    print("on the axis at {y}")
+}
+if let (1, b) | (b, 1) = (4, 1) {
+    print("b = {b}")
+}
+if let 1..=9 = 12 {
+    print("small")
+} else {
+    print("big")
+}
+
+var queue = [Shape.Circle(1), Shape.Circle(2), Shape.Dot, Shape.Circle(3)]
+var i = 0
+while let Circle(r) = queue[i] {
+    print("circle {r}")
+    i += 1
+}
+print("stopped at {i}")
+
+var opt: Int? = 3
+if let n = opt {
+    print("still unwraps optionals: {n}")
+}
+
+fn first_ok<T, E>(xs: [Result<T, E>]) -> T? {
+    for r in xs {
+        if let Ok(v) = r {
+            return v
+        }
+    }
+    return null
+}
+let rs: [Result<Int, String>] = [Result.Err("a"), Result.Ok(5)]
+print(first_ok(rs))

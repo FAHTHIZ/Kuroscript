@@ -1534,6 +1534,17 @@ private:
                 return;
             }
             case Stmt::Kind::IfLet: {
+                if (s.shape) {
+                    TypeP t = expr(*s.expr, nullptr);
+                    s.slot = ctx->next_slot++; // holds the tested value
+                    push_scope(s.body.close);
+                    pattern(*s.shape, t);
+                    block_body(s.body);
+                    pop_scope();
+                    if (s.else_if) stmt(*s.else_if);
+                    if (s.else_block) scoped_block(*s.else_block);
+                    return;
+                }
                 TypeP t = expr(*s.expr, nullptr);
                 TypeP inner = T.error_t();
                 if (!is_error(t)) {
@@ -1560,6 +1571,17 @@ private:
                 return;
             }
             case Stmt::Kind::WhileLet: {
+                if (s.shape) {
+                    TypeP t = expr(*s.expr, nullptr);
+                    s.slot = ctx->next_slot++;
+                    ++ctx->loop_depth;
+                    push_scope(s.body.close);
+                    pattern(*s.shape, t);
+                    block_body(s.body);
+                    pop_scope();
+                    --ctx->loop_depth;
+                    return;
+                }
                 TypeP t = expr(*s.expr, nullptr);
                 TypeP inner = T.error_t();
                 if (!is_error(t)) {
@@ -3406,10 +3428,18 @@ private:
                 if (t->kind != TK::Optional) err(p.span, "'null' pattern requires an optional value, found " + type_name(t));
                 return;
             case Pattern::Kind::Variant: {
-                if (t->kind != TK::Enum) { err(p.span, "variant pattern '" + p.name + "' cannot match a value of type " + type_name(t)); return; }
+                // On a mismatch the payload patterns still declare their names (as errors), so
+                // the arm body does not report them as unknown.
+                if (t->kind != TK::Enum) {
+                    err(p.span, "variant pattern '" + p.name + "' cannot match a value of type " + type_name(t));
+                    for (auto& sp : p.subpatterns) pattern(*sp, T.error_t());
+                    return;
+                }
                 const EnumInfo& en = P.enums[static_cast<std::size_t>(t->decl)];
                 if (!p.enum_name.empty() && p.enum_name != en.base && !(p.enum_name == "Self" && !env_.empty() && env_.back().count("Self"))) {
-                    err(p.span, "pattern names enum '" + p.enum_name + "' but the value is " + en.name); return;
+                    err(p.span, "pattern names enum '" + p.enum_name + "' but the value is " + en.name);
+                    for (auto& sp : p.subpatterns) pattern(*sp, T.error_t());
+                    return;
                 }
                 for (std::size_t v = 0; v < en.variants.size(); ++v) {
                     if (en.variants[v].name != p.name) continue;

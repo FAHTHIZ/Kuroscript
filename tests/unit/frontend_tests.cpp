@@ -174,6 +174,8 @@ print(twice(Sq { s: 2.0 }))
     {"struct pattern must name every field", "struct P { x: Int, y: Int }\nfn f(p: P) -> Int { return match p { P { x } => x } }\n", {"struct pattern does not mention field(s) 'y'", "end the pattern with '..'"}, false},
     {"struct pattern unknown field", "struct P { x: Int }\nfn f(p: P) -> Int { return match p { P { z, .. } => 1 } }\n", {"struct 'P' has no field named 'z'"}, false},
     {"struct pattern of the wrong type", "struct P { x: Int }\nstruct Q { x: Int }\nfn f(p: P) -> Int { return match p { Q { x } => x } }\n", {"struct pattern 'Q' cannot match a value of type P"}, false},
+    {"if let and while let take patterns", "enum S { C(Int), D }\nvar xs = [S.C(1), S.D]\nvar i = 0\nwhile let C(n) = xs[i] {\n    i += n\n}\nif let (a, 2) = (1, 2) { print(a) } else { print(0) }\nprint(i)\n", {}, true},
+    {"if let pattern of the wrong type", "enum S { C(Int) }\nif let C(r) = 5 {\n    print(r)\n}\n", {"variant pattern 'C' cannot match a value of type Int"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

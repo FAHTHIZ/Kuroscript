@@ -103,13 +103,15 @@ statement       = let_statement
                 | block
                 | assignment_or_expression ;
 
-let_statement   = ( "let" | "var" ) IDENT [ ":" type ]
+let_statement   = ( "let" | "var" ) binding_target [ ":" type ]
                   "=" expression terminator ;
+binding_target  = IDENT | tuple_pattern | struct_pattern ;
 
-if_statement    = "if" ( expression | "let" IDENT "=" expression )
+if_statement    = "if" ( expression | "let" let_test )
                   block [ "else" ( block | if_statement ) ] ;
-while_statement = "while" ( expression | "let" IDENT "=" expression ) block ;
-for_statement   = "for" IDENT "in" expression
+while_statement = "while" ( expression | "let" let_test ) block ;
+let_test        = ( IDENT | pattern ) "=" expression ;
+for_statement   = "for" binding_target "in" expression
                   [ ( ".." | "..=" ) expression ] block ;
 
 return_statement
@@ -122,7 +124,7 @@ assign_op       = "=" | "+=" | "-=" | "*=" | "/=" | "%="
 terminator      = ";" | implicit_semicolon ;
 ```
 
-A `let` binding is immutable and a `var` binding is mutable. Both require an initializer. Assignment targets must be valid places. `var` function parameters are a separate value-result feature: call sites pass `&place`, and closure parameters may not be declared `var`. `if let name = expression` and `while let name = expression` require an optional (`T?`) expression. `if let` runs its block once with `name` bound to the unwrapped value when the expression is not null. `while let` evaluates the expression before every iteration, including after `continue`, and stops when it is null. In both forms `name` is an immutable `T` that is visible only inside the block.
+A `let` binding is immutable and a `var` binding is mutable. Both require an initializer. Assignment targets must be valid places. `var` function parameters are a separate value-result feature: call sites pass `&place`, and closure parameters may not be declared `var`. `if let name = expression` and `while let name = expression` require an optional (`T?`) expression. `if let` runs its block once with `name` bound to the unwrapped value when the expression is not null. `while let` evaluates the expression before every iteration, including after `continue`, and stops when it is null. In both forms `name` is an immutable `T` that is visible only inside the block. Either form also accepts any other pattern in place of the name, such as `if let Ok(v) = parse(s)` or `while let Circle(r) = shapes[i]`: the block runs while the value matches, with the pattern's bindings in scope (see §6). A struct literal on the right needs parentheses, as in every condition.
 
 ```kuro
 var stack = [1, 2, 3]
@@ -340,8 +342,10 @@ single_pattern  = "_"
                 | IDENT
                 | IDENT "." IDENT
                 | IDENT "(" [ pattern_list ] ")"
-                | "(" pattern_list ")"
-                | IDENT "{" [ field_patterns ] "}" ;
+                | tuple_pattern
+                | struct_pattern ;
+tuple_pattern   = "(" pattern_list ")" ;
+struct_pattern  = IDENT "{" [ field_patterns ] "}" ;
 pattern_list    = pattern { "," pattern } [ "," ] ;
 field_patterns  = ".."
                 | field_pattern { "," field_pattern } [ "," [ ".." ] ] ;

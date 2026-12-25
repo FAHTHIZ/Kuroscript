@@ -528,9 +528,7 @@ private:
                 advance();
                 if (match(Tok::Let)) {
                     s->kind = Stmt::Kind::WhileLet;
-                    const Token& name = expect(Tok::Ident, "expected a name after 'while let'");
-                    s->name = name.text; s->name_span = name.span;
-                    expect(Tok::Eq, "expected '=' after 'while let " + name.text + "'");
+                    let_target(*s, "while let");
                 } else {
                     s->kind = Stmt::Kind::While;
                 }
@@ -617,15 +615,27 @@ private:
         return s;
     }
 
+    // `if let name =` unwraps an optional; any other pattern (`if let Ok(v) =`) is tested
+    // against the value and kept in `shape`.
+    void let_target(Stmt& s, const std::string& form) {
+        auto pat = pattern();
+        if (pat->kind == Pattern::Kind::Binding) {
+            s.name = pat->name; s.name_span = pat->span;
+            expect(Tok::Eq, "expected '=' after '" + form + " " + s.name + "'");
+            return;
+        }
+        s.name_span = pat->span;
+        s.shape = std::move(pat);
+        expect(Tok::Eq, "expected '=' after the pattern in '" + form + "'", form + " name = optional_value, or " + form + " Pattern(x) = value");
+    }
+
     StmtP if_statement() {
         auto s = std::make_unique<Stmt>();
         const Token& kw = advance();
         s->span = kw.span;
         if (match(Tok::Let)) {
             s->kind = Stmt::Kind::IfLet;
-            const Token& name = expect(Tok::Ident, "expected a name after 'if let'");
-            s->name = name.text; s->name_span = name.span;
-            expect(Tok::Eq, "expected '=' after 'if let " + name.text + "'");
+            let_target(*s, "if let");
             s->expr = condition();
         } else {
             s->kind = Stmt::Kind::If;

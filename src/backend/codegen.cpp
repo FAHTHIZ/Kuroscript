@@ -176,6 +176,22 @@ private:
                 return;
             }
             case Stmt::Kind::IfLet: {
+                if (s.shape) {
+                    expr(*s.expr);
+                    emit(Op::Store, s.slot);
+                    std::vector<std::size_t> fails;
+                    pattern(*s.shape, s.slot, fails);
+                    block(s.body);
+                    if (s.else_if || s.else_block) {
+                        const std::size_t to_end = emit(Op::Jump);
+                        for (auto f : fails) patch(f);
+                        if (s.else_if) stmt(*s.else_if); else block(*s.else_block);
+                        patch(to_end);
+                    } else {
+                        for (auto f : fails) patch(f);
+                    }
+                    return;
+                }
                 expr(*s.expr);
                 emit(Op::Store, s.slot);
                 emit(Op::Load, s.slot);
@@ -204,6 +220,19 @@ private:
                 return;
             }
             case Stmt::Kind::WhileLet: {
+                if (s.shape) {
+                    const std::size_t top = here();
+                    expr(*s.expr);
+                    emit(Op::Store, s.slot);
+                    std::vector<std::size_t> fails;
+                    pattern(*s.shape, s.slot, fails);
+                    loops_.emplace_back();
+                    block(s.body);
+                    emit(Op::Jump, static_cast<std::int32_t>(top));
+                    for (auto f : fails) patch(f);
+                    end_loop(top);
+                    return;
+                }
                 const std::size_t top = here();
                 expr(*s.expr);
                 emit(Op::Store, s.slot);

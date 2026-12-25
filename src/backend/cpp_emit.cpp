@@ -466,6 +466,26 @@ private:
                 return;
             }
             case Stmt::Kind::IfLet: {
+                if (s.shape) {
+                    // { value; { bind or goto fail; body; goto end; } fail: else } end:
+                    Val o = expr(*s.expr);
+                    sync();
+                    const std::string v = fresh("s"), fail = "L" + std::to_string(nlabel_++), end = "L" + std::to_string(nlabel_++);
+                    open("{");
+                    w("const " + ctype(s.expr->type) + " " + v + " = " + mv(o) + ";");
+                    open("{");
+                    pattern(*s.shape, v, s.expr->type, fail);
+                    block(s.body);
+                    w("goto " + end + ";");
+                    close();
+                    w(fail + ":;");
+                    if (s.else_if) stmt(*s.else_if);
+                    else if (s.else_block) nested_block(*s.else_block);
+                    close();
+                    w(end + ":;");
+                    cur_line_ = -1;
+                    return;
+                }
                 Val o = expr(*s.expr);
                 std::string name = o.code;
                 if (!o.temp) { name = fresh(); w("const auto& " + name + " = " + o.code + ";"); }
@@ -486,6 +506,23 @@ private:
                 return;
             }
             case Stmt::Kind::WhileLet: {
+                if (s.shape) {
+                    open("while (true) {");
+                    Val o = expr(*s.expr);
+                    sync();
+                    const std::string v = fresh("s"), fail = "L" + std::to_string(nlabel_++);
+                    w("const " + ctype(s.expr->type) + " " + v + " = " + mv(o) + ";");
+                    open("{");
+                    pattern(*s.shape, v, s.expr->type, fail);
+                    block(s.body);
+                    w("continue;");
+                    close();
+                    w(fail + ":;");
+                    w("break;");
+                    close();
+                    cur_line_ = -1;
+                    return;
+                }
                 open("while (true) {");
                 Val o = expr(*s.expr);
                 std::string name = o.code;

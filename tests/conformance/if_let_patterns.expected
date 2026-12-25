@@ -1,0 +1,15 @@
+circle 2
+rect 3x4
+something else
+parsed 7
+not a digit: x
+on the axis at 5
+b = 4
+big
+circle 1
+circle 2
+stopped at 2
+still unwraps optionals: 3
+5
+--- stderr
+--- exit 0
