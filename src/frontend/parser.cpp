@@ -827,7 +827,9 @@ private:
     // every argument starts like a type (a capitalized name, '[' or 'fn'), and '>' is directly
     // followed by '(' on the same line. `a < B, C > (d)` therefore reads as type arguments; write
     // the comparisons with lowercase names or parentheses.
-    bool type_args_ahead() const {
+    // With `after_type`, '>' may also be followed by '.' and a name: `Tree<Int>.Leaf`,
+    // `Box<Int>.new(1)` (nothing else can follow a comparison's '>' with a '.').
+    bool type_args_ahead(bool after_type = false) const {
         if (!check(Tok::Lt)) return false;
         int angle = 0, paren = 0;
         bool arg_start = true;
@@ -843,7 +845,11 @@ private:
             switch (t.type) {
                 case Tok::Lt: ++angle; if (angle == 1) arg_start = true; break;
                 case Tok::Gt:
-                    if (--angle == 0) { const Token& n = peek(k + 1); return n.type == Tok::LParen && !n.newline_before; }
+                    if (--angle == 0) {
+                        const Token& n = peek(k + 1);
+                        if (after_type && n.type == Tok::Dot && !n.newline_before && peek(k + 2).type == Tok::Ident) return true;
+                        return n.type == Tok::LParen && !n.newline_before;
+                    }
                     break;
                 case Tok::Comma: if (angle == 1 && paren == 0) arg_start = true; break;
                 case Tok::LParen: ++paren; break;
@@ -864,7 +870,8 @@ private:
     ExprP postfix() {
         auto e = primary();
         while (true) {
-            if (e->kind == Expr::Kind::Ident && e->type_args.empty() && type_args_ahead()) {
+            if (e->kind == Expr::Kind::Ident && e->type_args.empty() &&
+                type_args_ahead(!e->text.empty() && std::isupper(static_cast<unsigned char>(e->text[0])))) {
                 e->type_args = type_arg_list();
                 continue;
             }

@@ -189,6 +189,11 @@ print(twice(Sq { s: 2.0 }))
     {"supertrait listed twice", "trait A {}\ntrait B: A + A {}\n", {"supertrait 'A' is listed twice"}, false},
     {"method redeclared from a supertrait", "trait A { fn x(self) -> Int }\ntrait B: A { fn x(self) -> Int }\n", {"method 'x' is already declared by supertrait 'A'"}, false},
     {"supertrait syntax error", "trait A: { }\n", {"expected a supertrait name after ':'"}, false},
+    {"type arguments on a generic enum", "enum M<T> { N, J(T) }\nlet x: M<Int> = M<Int>.N\nlet y = M<String>.J(\"s\")\nprint(x == M.J(1))\nprint(y)\n", {}, true},
+    {"type arguments on a non-generic type", "enum E { A }\nprint(E<Int>.A)\n", {"type 'E' is not generic and takes no type arguments"}, false},
+    {"type arguments on an unknown type", "let x = Foo<Int>.bar()\n", {"type arguments before '.' need a generic struct or enum, and 'Foo' is not one"}, false},
+    {"type arguments fix the payload type", "enum M<T> { N, J(T) }\nlet x = M<Int>.J(\"s\")\n", {"argument 1 of variant 'M.J': expected Int, found String"}, false},
+    {"type arguments are checked against bounds", "enum M<T: Ord> { N }\nstruct S {}\nlet x = M<S>.N\n", {"S does not implement 'Ord'"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

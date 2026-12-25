@@ -2642,12 +2642,36 @@ private:
         return idx;
     }
 
+    // `Tree<Int>` in `Tree<Int>.Leaf` or `Box<Int>.new(1)`: the receiver is the given instance of a
+    // generic struct or enum, so nothing is left to infer (bare = false).
+    TypeP explicit_type_ref(Expr& e) {
+        const bool known = struct_index.count(e.text) || enum_index.count(e.text);
+        bool generic = false;
+        if (auto it = struct_index.find(e.text); it != struct_index.end()) generic = origin_of(P.structs[static_cast<std::size_t>(it->second)].type) >= 0;
+        if (auto it = enum_index.find(e.text); it != enum_index.end()) generic = origin_of(P.enums[static_cast<std::size_t>(it->second)].type) >= 0;
+        if (!known || !generic) {
+            err(e.type_args.front()->span, known ? "type '" + e.text + "' is not generic and takes no type arguments"
+                                                 : "type arguments before '.' need a generic struct or enum, and '" + e.text + "' is not one");
+            for (auto& t : e.type_args) resolve_type(t.get());
+            return T.error_t();
+        }
+        TypeExpr named;
+        named.kind = TypeExpr::Kind::Named; named.name = e.text; named.span = e.span;
+        for (auto& t : e.type_args) named.args.push_back(clone_type(*t));
+        TypeP ty = resolve_type(&named);
+        if (is_error(ty)) return ty;
+        e.ref = RefKind::Type; e.type_id = ty->decl;
+        use(e.span, ty->kind == TK::Enum ? enum_def_of(ty->decl) : struct_def_of(ty->decl));
+        return ty;
+    }
+
     // A type used as an expression receiver: `Self`/type parameters (bare = false, the
     // arguments are fixed) or a declared type, primitive, struct, or enum (bare = true).
     TypeP type_ref(Expr& e, bool& bare) {
         bare = false;
         if (e.kind != Expr::Kind::Ident) return nullptr;
         if (ctx && !ctx->const_ctx && lookup_in(ctx, e.text) >= 0) return nullptr;
+        if (!e.type_args.empty()) return explicit_type_ref(e);
         for (auto it = env_.rbegin(); it != env_.rend(); ++it) {
             if (auto f = it->find(e.text); f != it->end()) {
                 use(e.span, f->second.second);

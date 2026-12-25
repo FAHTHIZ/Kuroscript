@@ -179,6 +179,7 @@ std::vector<bool> generic_brackets(const std::vector<Token>& toks) {
             switch (toks[close + 1].type) {
                 case Tok::Comma: case Tok::RParen: case Tok::LBrace: case Tok::Question: case Tok::RBracket: case Tok::Eq:
                 case Tok::Semicolon: case Tok::Gt: case Tok::Arrow: case Tok::Where: case Tok::For: case Tok::Comment:
+                case Tok::Dot: // `Tree<Int>.Leaf`, `Box<Int>.new(1)`
                     ok = true; break;
                 default: break;
             }

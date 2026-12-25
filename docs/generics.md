@@ -364,14 +364,49 @@ Output:
 n3
 ```
 
+A generic struct or enum can take its type arguments before the `.` of a variant or a static
+method. Without them a bare unit variant needs an annotated binding, and a static method like
+`new()` has nothing to infer its parameter from:
+
+```kuro
+enum Maybe<T> {
+    Nothing
+    Just(T)
+}
+
+struct Stack<T> {
+    items: [T]
+}
+
+impl Stack {
+    fn new() -> Stack<T> {
+        return Stack { items: [] }
+    }
+}
+
+let none = Maybe<Int>.Nothing // same as: let none: Maybe<Int> = Maybe.Nothing
+var s = Stack<String>.new()
+s.items.push("a")
+print(none == Maybe.Just(3))
+print(s.items)
+```
+
+Output:
+
+```text
+false
+["a"]
+```
+
 - The count must match the function's own type parameters. A method's owner parameters (the
-  `T` of `Box<T>`) always come from the receiver, so `Box.new<Int>(3)` is an error.
+  `T` of `Box<T>`) always come from the receiver, so `Box.new<Int>(3)` is an error; write `Box<Int>.new(3)`.
 - The arguments are then checked against the substituted parameter types, and bounds are
   checked as usual (`largest<Box<Int>>(...)` fails because `Box<Int>` is not `Ord`).
 - Type arguments on a non-generic function, a closure, a builtin or a builtin method are an
   error.
 - Parsing: after a name, `<` starts type arguments when every argument starts like a type (a
-  capitalized name, `[` or `fn`), the list closes with `>` and `(` follows on the same line.
+  capitalized name, `[` or `fn`), the list closes with `>` and `(` follows on the same line
+  (after a capitalized name, `.` and a name may follow instead: `Maybe<Int>.Nothing`).
   Otherwise `<` is a comparison. `g(a < B, C > (d))` therefore reads as a call with type
   arguments; write such comparisons with parentheses. Rust avoids the question with `::<>`
   ([Rust reference: paths in expressions](https://doc.rust-lang.org/reference/paths.html#paths-in-expressions));
@@ -380,8 +415,7 @@ n3
 
 ## Not implemented yet
 
-- Generic functions as values (wrap them in a closure with concrete types), and explicit type
-  arguments on enum constructors (`Maybe.Nothing<Int>`; annotate the binding instead).
+- Generic functions as values (wrap them in a closure with concrete types).
 - Trait objects / dynamic dispatch (`dyn Trait`), generic trait methods,
   associated types.
 - Inherent (non-trait) methods on primitive types. (Operator overloading is available through
