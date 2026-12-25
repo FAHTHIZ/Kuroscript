@@ -66,6 +66,10 @@ private:
     int file_;
     DiagnosticBag& diags_;
     bool no_struct_literal_ = false;
+    // Statements produced by desugaring `let (a, b) = e`; the caller appends them right after
+    // the statement it asked for.
+    std::vector<StmtP> extra_stmts_;
+    int hidden_ = 0; // counter for compiler-introduced variable names (not writable in source)
     struct RestoreFlag {
         bool& flag;
         bool value;
@@ -175,6 +179,8 @@ private:
             default: break;
         }
         m.statements.push_back(statement());
+        for (auto& x : extra_stmts_) m.statements.push_back(std::move(x));
+        extra_stmts_.clear();
     }
 
     std::unique_ptr<FnDecl> function(const std::string& doc, bool allow_self, bool signature_only = false) {
@@ -353,6 +359,10 @@ private:
     }
 
     // ---------------------------------------------------------------- types
+    static constexpr std::size_t kMaxTuple = 8;
+    bool previous_was_not_comma(const Token& close) const {
+        return pos_ >= 2 && toks_[pos_ - 2].type != Tok::Comma && &close == &toks_[pos_ - 1];
+    }
     TypeExprP type() {
         auto t = std::make_unique<TypeExpr>();
         const Token& start = peek();
@@ -369,6 +379,23 @@ private:
             }
             const Token& close = expect(Tok::RBracket, "expected ']' to close the type");
             t->span = span_from(start.span, close.span);
+        } else if (match(Tok::LParen)) {
+            // `(A)` is A; `(A, B, ...)` is a tuple type.
+            std::vector<TypeExprP> elems;
+            do {
+                if (check(Tok::RParen)) break;
+                elems.push_back(type());
+            } while (match(Tok::Comma));
+            const Token& close = expect(Tok::RParen, "expected ')' to close the type");
+            if (elems.size() == 1 && previous_was_not_comma(close)) {
+                t = std::move(elems[0]);
+            } else {
+                if (elems.size() < 2 || elems.size() > kMaxTuple)
+                    error(start, "a tuple type has 2 to " + std::to_string(kMaxTuple) + " elements");
+                t->name = "#Tuple" + std::to_string(elems.size());
+                t->args = std::move(elems);
+                t->span = span_from(start.span, close.span);
+            }
         } else if (match(Tok::Fn)) {
             t->kind = TypeExpr::Kind::Fn;
             expect(Tok::LParen, "expected '(' in function type");
@@ -410,7 +437,10 @@ private:
         while (!check(Tok::RBrace) && !check(Tok::Eof)) {
             try {
                 b.stmts.push_back(statement());
+                for (auto& x : extra_stmts_) b.stmts.push_back(std::move(x));
+                extra_stmts_.clear();
             } catch (const ParseError&) {
+                extra_stmts_.clear();
                 synchronize();
             }
             skip_semicolons();
@@ -435,6 +465,31 @@ private:
         return e;
     }
 
+    // Lowers an irrefutable tuple pattern bound to `src` into one `let` per name.
+    void destructure(const Pattern& p, const std::string& src, const Span& src_span, bool mut, const Span& span,
+                     std::vector<StmtP>& out) {
+        if (p.kind != Pattern::Kind::Tuple) {
+            diags_.error("parser", p.span, "only names, '_' and tuple patterns can be destructured here", "use 'match' for patterns that can fail");
+            return;
+        }
+        for (std::size_t i = 0; i < p.subpatterns.size(); ++i) {
+            const Pattern& sp = *p.subpatterns[i];
+            if (sp.kind == Pattern::Kind::Wildcard) continue;
+            auto base = make(Expr::Kind::Ident, src_span); base->text = src;
+            auto f = make(Expr::Kind::Field, sp.span); f->text = "_" + std::to_string(i); f->left = std::move(base);
+            auto s = std::make_unique<Stmt>();
+            s->kind = Stmt::Kind::Let; s->span = span; s->mutable_binding = mut; s->expr = std::move(f);
+            if (sp.kind == Pattern::Kind::Binding) {
+                s->name = sp.name; s->name_span = sp.span;
+                out.push_back(std::move(s));
+            } else {
+                s->name = "_$" + std::to_string(hidden_++); s->name_span = sp.span;
+                const std::string inner = s->name;
+                out.push_back(std::move(s));
+                destructure(sp, inner, sp.span, mut, span, out);
+            }
+        }
+    }
     StmtP statement() {
         auto s = std::make_unique<Stmt>();
         const Token& start = peek();
@@ -444,6 +499,20 @@ private:
                 advance();
                 s->kind = Stmt::Kind::Let;
                 s->mutable_binding = start.type == Tok::Var;
+                if (check(Tok::LParen)) {
+                    // `let (a, b) = e` binds a hidden temporary, then each name from its elements.
+                    auto pat = single_pattern();
+                    s->name = "_$" + std::to_string(hidden_++); s->name_span = pat->span;
+                    if (match(Tok::Colon)) s->declared_type = type();
+                    expect(Tok::Eq, "expected '=' after the pattern");
+                    s->expr = expression();
+                    end_statement();
+                    std::vector<StmtP> out;
+                    destructure(*pat, s->name, s->name_span, s->mutable_binding, s->span, out);
+                    for (auto& x : out) extra_stmts_.push_back(std::move(x));
+                    s->shape = std::move(pat);
+                    return s;
+                }
                 const Token& name = expect(Tok::Ident, std::string("expected a variable name after ") + tok_name(start.type));
                 s->name = name.text; s->name_span = name.span;
                 if (match(Tok::Colon)) s->declared_type = type();
@@ -471,8 +540,14 @@ private:
             case Tok::For: {
                 advance();
                 s->kind = Stmt::Kind::For;
-                const Token& name = expect(Tok::Ident, "expected a loop variable after 'for'");
-                s->name = name.text; s->name_span = name.span;
+                PatternP pat;
+                if (check(Tok::LParen)) {
+                    pat = single_pattern();
+                    s->name = "_$" + std::to_string(hidden_++); s->name_span = pat->span;
+                } else {
+                    const Token& name = expect(Tok::Ident, "expected a loop variable after 'for'");
+                    s->name = name.text; s->name_span = name.span;
+                }
                 expect(Tok::In, "expected 'in' after the loop variable");
                 const bool saved = no_struct_literal_;
                 const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
@@ -484,6 +559,12 @@ private:
                 }
                 no_struct_literal_ = saved;
                 s->body = condition_block();
+                if (pat) {
+                    std::vector<StmtP> lets;
+                    destructure(*pat, s->name, s->name_span, false, pat->span, lets);
+                    s->body.stmts.insert(s->body.stmts.begin(), std::make_move_iterator(lets.begin()), std::make_move_iterator(lets.end()));
+                    s->shape = std::move(pat);
+                }
                 match(Tok::Semicolon);
                 return s;
             }
@@ -776,6 +857,27 @@ private:
                 call->args = call_args();
                 call->left = std::move(e);
                 e = std::move(call);
+            } else if (check(Tok::Dot) && (peek(1).type == Tok::Int || peek(1).type == Tok::Float)) {
+                // Tuple elements: `t.0`; `t.0.1` lexes its indices as the Float `0.1`.
+                advance();
+                const Token& idx = advance();
+                std::vector<std::string> parts;
+                std::string text = idx.text;
+                if (idx.type == Tok::Float) {
+                    const auto dot = text.find('.');
+                    if (dot == std::string::npos || text.find_first_not_of("0123456789.") != std::string::npos)
+                        error(idx, "expected a tuple element index after '.'");
+                    parts = {text.substr(0, dot), text.substr(dot + 1)};
+                } else {
+                    if (text.find_first_not_of("0123456789") != std::string::npos) error(idx, "expected a tuple element index after '.'");
+                    parts = {text};
+                }
+                for (auto& part : parts) {
+                    auto f = make(Expr::Kind::Field, idx.span);
+                    f->text = "_" + std::to_string(std::stoll(part.size() > 9 ? std::string("999999999") : part));
+                    f->left = std::move(e);
+                    e = std::move(f);
+                }
             } else if (check(Tok::Dot)) {
                 advance();
                 const Token& name = expect(Tok::Ident, "expected a field or method name after '.'");
@@ -851,6 +953,24 @@ private:
                 const RestoreFlag restore_saved{no_struct_literal_, saved}; // also restored when a parse error unwinds
                 no_struct_literal_ = false;
                 auto e = expression();
+                if (check(Tok::Comma)) {
+                    // A tuple: lowered to a literal of the built-in struct `#TupleN { _0: ..., _1: ... }`.
+                    auto tup = make(Expr::Kind::StructLit, t.span);
+                    tup->field_spans.push_back(e->span);
+                    tup->args.push_back(std::move(e));
+                    while (match(Tok::Comma)) {
+                        if (check(Tok::RParen)) break;
+                        tup->field_spans.push_back(peek().span);
+                        tup->args.push_back(expression());
+                    }
+                    const Token& close = expect(Tok::RParen, "expected ')' to close the tuple");
+                    if (tup->args.size() > kMaxTuple) error(t, "a tuple has at most " + std::to_string(kMaxTuple) + " elements");
+                    for (std::size_t i = 0; i < tup->args.size(); ++i) tup->field_names.push_back("_" + std::to_string(i));
+                    tup->text = "#Tuple" + std::to_string(tup->args.size());
+                    tup->span = span_from(t.span, close.span);
+                    no_struct_literal_ = saved;
+                    return tup;
+                }
                 no_struct_literal_ = saved;
                 expect(Tok::RParen, "expected ')' after expression");
                 return e;
@@ -1010,6 +1130,21 @@ private:
             advance(); p->kind = Pattern::Kind::Bool; p->bool_value = t.type == Tok::True; return p;
         }
         if (t.type == Tok::Null) { advance(); p->kind = Pattern::Kind::Null; return p; }
+        if (t.type == Tok::LParen) {
+            advance();
+            auto first = pattern();
+            if (match(Tok::RParen)) return first; // a parenthesized pattern
+            expect(Tok::Comma, "expected ',' or ')' in a tuple pattern");
+            p->kind = Pattern::Kind::Tuple;
+            p->subpatterns.push_back(std::move(first));
+            while (!check(Tok::RParen)) {
+                p->subpatterns.push_back(pattern());
+                if (!match(Tok::Comma)) break;
+            }
+            const Token& close = expect(Tok::RParen, "expected ')' to close the tuple pattern");
+            if (close.span.line == p->span.line) p->span.len = close.span.col + close.span.len - p->span.col;
+            return p;
+        }
         if (t.type == Tok::Ident) {
             advance();
             std::string name = t.text;

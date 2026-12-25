@@ -670,6 +670,18 @@ private:
                 emit(Op::Load, src); push_int(p.int_value); emit(Op::Eq);
                 fails.push_back(emit(Op::JumpIfFalse));
                 return;
+            case Pattern::Kind::Tuple:
+                for (std::size_t i = 0; i < p.subpatterns.size(); ++i) {
+                    Pattern& sub = *p.subpatterns[i];
+                    if (sub.kind == Pattern::Kind::Wildcard) continue;
+                    emit(Op::Load, src);
+                    emit(Op::GetField, static_cast<std::int32_t>(i));
+                    if (sub.kind == Pattern::Kind::Binding) { emit(Op::Store, sub.slot); continue; }
+                    const std::int32_t t = temp();
+                    emit(Op::Store, t);
+                    pattern(sub, t, fails);
+                }
+                return;
             case Pattern::Kind::Range:
                 emit(Op::Load, src); push_int(p.int_value); emit(Op::GeI);
                 fails.push_back(emit(Op::JumpIfFalse));

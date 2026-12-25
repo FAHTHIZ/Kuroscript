@@ -49,7 +49,7 @@ using PatternP = std::unique_ptr<Pattern>;
 struct Pattern {
     // Or: `a | b | c`, alternatives in `subpatterns`. Range: Int `int_value..range_hi` or
     // `int_value..=range_hi`.
-    enum class Kind { Wildcard, Binding, Int, String, Bool, Null, Variant, Or, Range };
+    enum class Kind { Wildcard, Binding, Int, String, Bool, Null, Variant, Or, Range, Tuple };
     Kind kind = Kind::Wildcard;
     std::string name;            // binding name or variant name
     std::string enum_name;       // optional qualifier: Shape.Circle
@@ -140,6 +140,8 @@ struct Stmt {
     Block body;
     std::unique_ptr<Block> else_block;
     StmtP else_if;                // else if chain
+    PatternP shape;               // `let (a, b) = e` / `for (a, b) in e`: the tuple shape the hidden
+                                  // variable `name` must have (the bindings are separate lets)
 
     // semantic annotations
     int slot = -1;

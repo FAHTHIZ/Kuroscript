@@ -1,0 +1,51 @@
+// Tuples: literals, element access, destructuring and tuple patterns; identical on both backends.
+
+fn divmod(a: Int, b: Int) -> (Int, Int) {
+    return (a / b, a % b)
+}
+
+fn swap<A, B>(p: (A, B)) -> (B, A) {
+    return (p.1, p.0)
+}
+
+let (q, r) = divmod(17, 5)
+print("{q} {r}")
+let t = (1, "two", 3.0)
+print(t)
+print(t.1)
+print(swap((1, "x")))
+let nested = ((1, 2), (3, 4))
+print(nested.1.0)
+var (a, b) = (10, 20)
+a += b
+print(a)
+let pairs = [(1, "one"), (2, "two")]
+for (n, name) in pairs {
+    print("{n}={name}")
+}
+fn classify(p: (Int, Bool)) -> String {
+    return match p {
+        (0, _) => "zero",
+        (n, true) if n > 0 => "positive flagged",
+        (_, true) => "flagged",
+        (_, false) => "plain",
+    }
+}
+
+print(classify((0, true)))
+print(classify((5, true)))
+print(classify((-5, true)))
+print(classify((5, false)))
+print((1, 2) == (1, 2))
+let m: [String: (Int, Int)] = ["a": (1, 2)]
+print(m)
+let (_, (x, y)) = (0, (7, 8))
+print(x + y)
+
+for (i, name) in enumerate(["ada", "grace"]) {
+    print("{i}: {name}")
+}
+print(zip([1, 2, 3], ["a", "b"]))
+for (k, v) in entries(["b": 2, "a": 1]) {
+    print("{k}={v}")
+}

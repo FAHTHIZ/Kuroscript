@@ -136,3 +136,39 @@ fn sorted<T: Ord>(xs: [T]) -> [T] {
     out.sort()
     return out
 }
+
+/// Each element with its index: `enumerate(["a", "b"])` is `[(0, "a"), (1, "b")]`.
+fn enumerate<T>(xs: [T]) -> [(Int, T)] {
+    var out: [(Int, T)] = []
+    var i = 0
+    for x in xs {
+        out.push((i, x))
+        i += 1
+    }
+    return out
+}
+
+/// Pairs of elements at the same index; the longer array's extra elements are left out.
+fn zip<A, B>(a: [A], b: [B]) -> [(A, B)] {
+    var out: [(A, B)] = []
+    var i = 0
+    let n = min(a.len(), b.len())
+    while i < n {
+        out.push((a[i], b[i]))
+        i += 1
+    }
+    return out
+}
+
+/// The key-value pairs of a map, in key order.
+fn entries<K: Key, V>(m: [K: V]) -> [(K, V)] {
+    var out: [(K, V)] = []
+    let ks = m.keys()
+    let vs = m.values()
+    var i = 0
+    while i < ks.len() {
+        out.push((ks[i], vs[i]))
+        i += 1
+    }
+    return out
+}

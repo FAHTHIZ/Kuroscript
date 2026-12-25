@@ -68,7 +68,9 @@ A `pub` token is recognized but currently emits a warning: declarations are all 
 type            = primary_type { "?" } ;
 primary_type    = IDENT [ "<" type_list ">" ]
                 | "[" type [ ":" type ] "]"
-                | "fn" "(" [ type_list ] ")" [ "->" type ] ;
+                | "fn" "(" [ type_list ] ")" [ "->" type ]
+                | "(" type "," type { "," type } [ "," ] ")"
+                | "(" type ")" ;
 ```
 
 Examples:
@@ -81,9 +83,10 @@ String?
 Box<Int>
 fn(Int, String) -> Bool
 fn() -> Void
+(Int, String)
 ```
 
-The syntax for an array and map type is shared: one type in brackets is an array; two types separated by a colon are a map. `T?` wraps a type in an optional. Omitted return types on function types are `Void`.
+The syntax for an array and map type is shared: one type in brackets is an array; two types separated by a colon are a map. `T?` wraps a type in an optional. Omitted return types on function types are `Void`. A parenthesized list of two to eight types is a tuple type; `(T)` is just `T`.
 
 ## 3. Statements and blocks
 
@@ -172,7 +175,8 @@ multiplicative  = unary { ( "*" | "/" | "%" ) unary } ;
 unary           = ( "!" | "-" | "~" ) unary | postfix ;
 postfix         = primary { call_suffix | member_suffix | index_suffix | "?" } ;
 call_suffix     = "(" [ argument_list ] ")" ;
-member_suffix   = "." IDENT [ "(" [ argument_list ] ")" ] ;
+member_suffix   = "." IDENT [ "(" [ argument_list ] ")" ]
+                | "." INT ;
 index_suffix    = "[" expression "]" ;
 argument_list   = argument { "," argument } [ "," ] ;
 argument        = [ "&" ] expression ;
@@ -215,6 +219,7 @@ Calls, method calls, field access and indexing can be chained. Logical operators
 primary         = INT | FLOAT | STRING | INTERPOLATED_STRING
                 | "true" | "false" | "null" | "self" | IDENT
                 | "(" expression ")"
+                | "(" expression "," expression { "," expression } [ "," ] ")"
                 | array_or_map_literal
                 | struct_literal
                 | lambda
@@ -283,6 +288,44 @@ many digits
 
 The empty map literal is `[:]`; the empty array literal is `[]`. Non-empty array and map literals share the bracket syntax and are distinguished by a colon after the first expression. Struct literals use named fields. The parser's struct-literal lookahead is contextual; parentheses, call arguments, indexes and collection literals explicitly permit them.
 
+### Tuples
+
+A tuple groups two to eight values of possibly different types without declaring a struct.
+`(a, b)` builds one, `t.0`, `t.1` read its elements (`t.1.0` reaches into a nested tuple), and
+tuples compare with `==` when their elements do. `let`, `var` and `for` destructure a tuple
+pattern made of names, `_` and nested tuple patterns; `match` accepts any pattern inside one.
+The prelude's `enumerate(xs)`, `zip(a, b)` and `entries(m)` return arrays of tuples.
+
+```kuro
+fn divmod(a: Int, b: Int) -> (Int, Int) {
+    return (a / b, a % b)
+}
+
+let (q, r) = divmod(17, 5)
+let point = (3, ("label", true))
+print("{q} {r} {point.1.0}")
+
+for (i, name) in enumerate(["ada", "grace"]) {
+    print("{i}: {name}")
+}
+
+let kind = match point {
+    (0, _) => "on the axis",
+    (x, (_, true)) if x > 0 => "right, visible",
+    _ => "other",
+}
+print(kind)
+```
+
+Output:
+
+```text
+3 2 label
+0: ada
+1: grace
+right, visible
+```
+
 ## 6. Patterns
 
 ```ebnf
@@ -296,7 +339,8 @@ single_pattern  = "_"
                 | "null"
                 | IDENT
                 | IDENT "." IDENT
-                | IDENT "(" [ pattern_list ] ")" ;
+                | IDENT "(" [ pattern_list ] ")"
+                | "(" pattern_list ")" ;
 pattern_list    = pattern { "," pattern } [ "," ] ;
 int_literal     = [ "-" ] INT ;
 ```

@@ -672,6 +672,15 @@ void VM::append_string(std::string& out, const Value& v, bool nested) const {
         case VT::Struct: {
             const auto* s = v.as<StructObj>();
             const auto& t = M.types[static_cast<std::size_t>(s->type)];
+            if (t.name.rfind("#Tuple", 0) == 0) {
+                out += '(';
+                for (std::size_t i = 0; i < s->f.size(); ++i) {
+                    if (i) out += ", ";
+                    append_string(out, s->f[i], true);
+                }
+                out += ')';
+                return;
+            }
             out += t.name;
             out += " { ";
             for (std::size_t i = 0; i < s->f.size(); ++i) {

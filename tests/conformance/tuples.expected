@@ -1,0 +1,22 @@
+3 2
+(1, "two", 3.0)
+two
+("x", 1)
+3
+30
+1=one
+2=two
+zero
+positive flagged
+flagged
+plain
+true
+["a": (1, 2)]
+15
+0: ada
+1: grace
+[(1, "a"), (2, "b")]
+a=1
+b=2
+--- stderr
+--- exit 0

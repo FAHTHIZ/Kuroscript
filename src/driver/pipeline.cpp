@@ -128,6 +128,7 @@ void compile_source(Compilation& c, const std::string& path, const std::string& 
 }
 
 bool is_builtin_source(const Compilation& c, int file) {
+    if (file < 0) return true; // compiler-synthesized definitions (tuple types)
     const std::string& p = c.sources.get(file).path;
     return !p.empty() && p[0] == '<' && file != 0;
 }

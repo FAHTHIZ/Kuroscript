@@ -103,6 +103,7 @@ StmtP clone_stmt(const Stmt& s) {
     c->body = clone_block(s.body);
     c->else_block = clone_block_ptr(s.else_block);
     if (s.else_if) c->else_if = clone_stmt(*s.else_if);
+    if (s.shape) c->shape = clone_pattern(*s.shape);
     c->slot = s.slot;
     c->temp_slot = s.temp_slot;
     c->temp_slot2 = s.temp_slot2;

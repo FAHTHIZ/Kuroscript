@@ -164,6 +164,12 @@ print(twice(Sq { s: 2.0 }))
     {"or-patterns count for exhaustiveness", "enum S { A, B, C }\nfn f(s: S) -> Int {\n    return match s {\n        A | B => 1,\n    }\n}\n", {"missing: C"}, false},
     {"empty range pattern", "fn f(x: Int) -> Int {\n    return match x {\n        5..5 => 1,\n        _ => 0,\n    }\n}\n", {"range pattern matches no values"}, false},
     {"range pattern needs Int", "fn f(x: String) -> Int {\n    return match x {\n        1..=3 => 1,\n        _ => 0,\n    }\n}\n", {"range pattern cannot match a value of type String"}, false},
+    {"tuples build, index and destructure", "fn dm(a: Int, b: Int) -> (Int, Int) { return (a / b, a % b) }\nlet (q, r) = dm(7, 2)\nlet t = (1, (\"x\", true))\nprint(\"{q} {r} {t.1.0}\")\nlet m = match t {\n    (0, _) => 0\n    (n, (_, b)) if b => n\n    _ => -1\n}\nprint(m)\n", {}, true},
+    {"tuple pattern arity", "let t = (1, 2, 3)\nlet (a, b) = t\n", {"tuple pattern has 2 elements"}, false},
+    {"tuple element out of range", "let t = (1, 2)\nprint(t.5)\n", {"has no element 5"}, false},
+    {"tuple element type mismatch", "let t: (Int, String) = (1, 2)\n", {"element 1: expected String"}, false},
+    {"destructure a non-tuple", "let (a, b) = 3\n", {"cannot destructure a value of type Int as a tuple"}, false},
+    {"refutable let pattern", "let (a, 1) = (2, 1)\n", {"only names, '_' and tuple patterns can be destructured here"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

@@ -264,7 +264,15 @@ private:
                 for (auto& f : s.field_names) h << " && a.f_" << sanitize(f) << " == b.f_" << sanitize(f);
                 h << "; }\n";
             }
-            h << "std::string to_str(const " << n << "& v, bool) { std::string o = " << lit_raw((s.base.empty() ? s.name : s.base) + " {" + (s.field_names.empty() ? "" : " ")) << ";";
+            const std::string& base = s.base.empty() ? s.name : s.base;
+            if (base.rfind("#Tuple", 0) == 0) {
+                h << "std::string to_str(const " << n << "& v, bool) { std::string o = \"(\";";
+                for (std::size_t f = 0; f < s.field_names.size(); ++f)
+                    h << (f ? " o += \", \";" : "") << " o += to_str(v.f_" << sanitize(s.field_names[f]) << ", true);";
+                h << " o += \")\"; return o; }\n";
+                continue;
+            }
+            h << "std::string to_str(const " << n << "& v, bool) { std::string o = " << lit_raw(base + " {" + (s.field_names.empty() ? "" : " ")) << ";";
             for (std::size_t f = 0; f < s.field_names.size(); ++f)
                 h << " o += " << lit_raw((f ? ", " : "") + s.field_names[f] + ": ") << "; o += to_str(v.f_" << sanitize(s.field_names[f]) << ", true);";
             h << " o += " << lit_raw(s.field_names.empty() ? "}" : " }") << "; return o; }\n";
@@ -1132,6 +1140,17 @@ private:
                 return;
             }
             case Pattern::Kind::Int: w("if (!(" + src + " == " + int_lit(p.int_value) + ")) goto " + fail + ";"); return;
+            case Pattern::Kind::Tuple: {
+                std::string v = src;
+                TypeP tt = st;
+                if (opt) { w("if (!" + src + ".has_value()) goto " + fail + ";"); v = "(*" + src + ")"; tt = st->a; }
+                if (!tt || tt->kind != TK::Struct) unsupported("tuple pattern on a non-tuple value");
+                const StructInfo& s = P.structs[static_cast<std::size_t>(tt->decl)];
+                for (std::size_t i = 0; i < p.subpatterns.size() && i < s.field_names.size(); ++i)
+                    pattern(*p.subpatterns[i], v + ".f_" + sanitize(s.field_names[i]) + (boxed_field(tt, static_cast<int>(i)) ? ".get()" : ""),
+                            s.field_types[i], fail);
+                return;
+            }
             case Pattern::Kind::Range:
                 w("if (!(" + src + " >= " + int_lit(p.int_value) + " && " + src + (p.range_inclusive ? " <= " : " < ") +
                   int_lit(p.range_hi) + ")) goto " + fail + ";");

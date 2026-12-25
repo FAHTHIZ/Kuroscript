@@ -132,6 +132,7 @@ public:
     }
 
     bool run() {
+        add_tuple_types();
         collect_types();
         resolve_type_members();
         check_uninhabited_types();
@@ -149,6 +150,53 @@ public:
     }
 
 private:
+    // Tuples `(A, B)` are instances of built-in generic structs `#Tuple2<A, B> { _0: A, _1: B }`
+    // (2 to 8 elements). '#' cannot appear in source names, so programs cannot collide with them.
+    void add_tuple_types() {
+        for (auto& m : P.modules) if (m->file < 0) return; // already added (re-check)
+        auto m = std::make_unique<Module>();
+        m->file = -1;
+        Span none; none.file = -1;
+        for (int n = 2; n <= 8; ++n) {
+            auto s = std::make_unique<StructDecl>();
+            s->name = "#Tuple" + std::to_string(n);
+            s->name_span = none;
+            for (int i = 0; i < n; ++i) {
+                GenericParam g; g.name = "#E" + std::to_string(i); g.span = none;
+                s->type_params.push_back(g);
+                FieldDecl f; f.name = "_" + std::to_string(i); f.span = none;
+                f.type = std::make_unique<TypeExpr>(); f.type->name = g.name; f.type->span = none;
+                s->fields.push_back(std::move(f));
+            }
+            m->structs.push_back(std::move(s));
+        }
+        P.modules.push_back(std::move(m));
+    }
+    // A destructuring `let`/`for`: the value must be a tuple of exactly the pattern's shape.
+    bool check_shape(const Pattern& p, TypeP t) {
+        if (is_error(t) || p.kind != Pattern::Kind::Tuple) return true;
+        if (!is_tuple(t)) { err(p.span, "cannot destructure a value of type " + type_name(t) + " as a tuple"); return false; }
+        const std::vector<TypeP> elems = P.structs[static_cast<std::size_t>(t->decl)].field_types;
+        if (elems.size() != p.subpatterns.size()) {
+            err(p.span, "tuple pattern has " + std::to_string(p.subpatterns.size()) + " elements, but the value " + type_name(t) +
+                            " has " + std::to_string(elems.size()));
+            return false;
+        }
+        bool ok = true;
+        for (std::size_t i = 0; i < elems.size(); ++i) ok = check_shape(*p.subpatterns[i], elems[i]) && ok;
+        return ok;
+    }
+    // "field 'x'", or "element 1" for a tuple.
+    static std::string member_label(const std::string& type, const std::string& field) {
+        if ((is_tuple_name(type) || (!type.empty() && type[0] == '(')) && field.size() > 1 && field[0] == '_') return "element " + field.substr(1);
+        return "field '" + field + "'";
+    }
+    static bool is_tuple_name(const std::string& base) { return base.rfind("#Tuple", 0) == 0; }
+    bool is_tuple(TypeP t) const {
+        return t && t->kind == TK::Struct && is_tuple_name(P.structs[static_cast<std::size_t>(t->decl)].base.empty()
+                                                              ? P.structs[static_cast<std::size_t>(t->decl)].name
+                                                              : P.structs[static_cast<std::size_t>(t->decl)].base);
+    }
     Program& P;
     DiagnosticBag& D;
     CheckOptions opt;
@@ -248,7 +296,7 @@ private:
 
     int add_def(const std::string& name, SymKind kind, const std::string& detail, const Span& span,
                 const std::string& doc = {}, int owner = -1) {
-        if (quiet_) return -1;
+        if (quiet_ || span.file < 0) return -1; // built-in declarations have no source
         SymbolDef d; d.name = name; d.kind = kind; d.detail = detail; d.span = span; d.doc = doc; d.owner = owner;
         P.defs.push_back(std::move(d));
         return static_cast<int>(P.defs.size()) - 1;
@@ -503,7 +551,12 @@ private:
             return T.error_t();
         }
         const std::string base = is_enum ? P.enums[static_cast<std::size_t>(origin)].base : P.structs[static_cast<std::size_t>(origin)].base;
-        const std::string name = base + param_list_text(args);
+        std::string name = base + param_list_text(args);
+        if (is_tuple_name(base)) {
+            name = "(";
+            for (std::size_t i = 0; i < args.size(); ++i) name += (i ? ", " : "") + type_name(args[i]);
+            name += ")";
+        }
         int idx;
         if (is_enum) {
             idx = static_cast<int>(P.enums.size());
@@ -1407,8 +1460,10 @@ private:
                     t = T.error_t();
                 }
                 s.type = t;
+                if (s.shape && !check_shape(*s.shape, t)) t = T.error_t(); // no follow-on errors from the element lets
                 const int id = declare(s.name, t, s.mutable_binding, s.name_span);
                 s.slot = syms[static_cast<std::size_t>(id)].slot;
+                if (s.shape) syms[static_cast<std::size_t>(id)].used = true;
                 return;
             }
             case Stmt::Kind::Expr: {
@@ -1532,8 +1587,10 @@ private:
         // hidden iteration state
         s.temp_slot = ctx->next_slot++;
         s.temp_slot2 = ctx->next_slot++;
+        if (s.shape && !check_shape(*s.shape, elem)) elem = T.error_t();
         const int id = declare(s.name, elem, false, s.name_span);
         s.slot = syms[static_cast<std::size_t>(id)].slot;
+        if (s.shape) syms[static_cast<std::size_t>(id)].used = true;
         block_body(s.body);
         pop_scope();
         --ctx->loop_depth;
@@ -2812,6 +2869,12 @@ private:
         std::string help = member_hint(t, e.text);
         if (t->kind == TK::Optional) help = "the value may be null; unwrap it first with 'if let' or '?" "?'";
         if (t->kind == TK::Param) help = "values of a type parameter have no fields; use methods from a trait bound";
+        if (is_tuple(t)) {
+            const std::size_t n = P.structs[static_cast<std::size_t>(t->decl)].field_names.size();
+            err(e.span, "tuple " + type_name(t) + " has no element " + (e.text.size() > 1 && e.text[0] == '_' ? e.text.substr(1) : e.text),
+                "its elements are ." + std::string("0 to .") + std::to_string(n - 1));
+            return set(e, T.error_t());
+        }
         err(e.span, type_name(t) + " has no field named '" + e.text + "'", help);
         return set(e, T.error_t());
     }
@@ -2905,7 +2968,7 @@ private:
             for (std::size_t i = 0; i < e.args.size(); ++i) {
                 const auto f = std::find(names.begin(), names.end(), e.field_names[i]);
                 if (f == names.end()) continue;
-                items.push_back({e.args[i].get(), types[static_cast<std::size_t>(f - names.begin())], "field '" + e.field_names[i] + "'"});
+                items.push_back({e.args[i].get(), types[static_cast<std::size_t>(f - names.begin())], member_label(e.text, e.field_names[i])});
                 evaluated[i] = true;
             }
             Subst sb; bool ok = true;
@@ -2938,7 +3001,7 @@ private:
             if (evaluated[i]) continue;
             TypeP want = field_types[static_cast<std::size_t>(fi)];
             TypeP got = expr(*e.args[i], want);
-            require(*e.args[i], got, want, "field '" + fname + "'");
+            require(*e.args[i], got, want, member_label(sname, fname));
         }
         std::string missing;
         for (std::size_t j = 0; j < seen.size(); ++j) if (!seen[j]) missing += (missing.empty() ? "" : ", ") + field_names[j];
@@ -3223,6 +3286,22 @@ private:
             case Pattern::Kind::Int:
                 if (t->kind != TK::Int) err(p.span, "integer pattern cannot match a value of type " + type_name(t));
                 return;
+            case Pattern::Kind::Tuple: {
+                if (!is_tuple(t)) {
+                    err(p.span, "tuple pattern cannot match a value of type " + type_name(t));
+                    for (auto& sp : p.subpatterns) pattern(*sp, T.error_t());
+                    return;
+                }
+                const std::vector<TypeP> elems = P.structs[static_cast<std::size_t>(t->decl)].field_types;
+                if (elems.size() != p.subpatterns.size()) {
+                    err(p.span, "tuple pattern has " + std::to_string(p.subpatterns.size()) + " elements, but the value " +
+                                    type_name(t) + " has " + std::to_string(elems.size()));
+                    for (auto& sp : p.subpatterns) pattern(*sp, T.error_t());
+                    return;
+                }
+                for (std::size_t i = 0; i < elems.size(); ++i) pattern(*p.subpatterns[i], elems[i]);
+                return;
+            }
             case Pattern::Kind::Range:
                 if (t->kind != TK::Int) { err(p.span, "range pattern cannot match a value of type " + type_name(t)); return; }
                 if (p.range_inclusive ? p.int_value > p.range_hi : p.int_value >= p.range_hi)
@@ -3315,16 +3394,19 @@ private:
             case Pattern::Kind::Null: c.kind = 2; return true;
             case Pattern::Kind::Int: c.kind = 3; c.i = p->int_value; return true;
             case Pattern::Kind::String: c.kind = 4; c.s = p->string_value; return true;
+            case Pattern::Kind::Tuple: c.kind = 5; return true;
             default: return false;
         }
     }
     static bool same(const Ctor& a, const Ctor& b) { return a.kind == b.kind && a.i == b.i && a.s == b.s; }
     std::size_t ctor_arity(const Ctor& c, TypeP t) const {
         if (c.kind == 0 && t && t->kind == TK::Enum) return P.enums[static_cast<std::size_t>(t->decl)].variants[static_cast<std::size_t>(c.i)].payload.size();
+        if (c.kind == 5 && t && t->kind == TK::Struct) return P.structs[static_cast<std::size_t>(t->decl)].field_types.size();
         return 0;
     }
     std::vector<TypeP> ctor_types(const Ctor& c, TypeP t) const {
         if (c.kind == 0 && t && t->kind == TK::Enum) return P.enums[static_cast<std::size_t>(t->decl)].variants[static_cast<std::size_t>(c.i)].payload;
+        if (c.kind == 5 && t && t->kind == TK::Struct) return P.structs[static_cast<std::size_t>(t->decl)].field_types;
         return {};
     }
     bool complete_signature(const std::vector<Ctor>& seen, TypeP t, std::vector<Ctor>& all) const {
@@ -3334,6 +3416,8 @@ private:
             for (std::size_t v = 0; v < P.enums[static_cast<std::size_t>(t->decl)].variants.size(); ++v) { Ctor c; c.kind = 0; c.i = static_cast<std::int64_t>(v); all.push_back(c); }
         } else if (t->kind == TK::Bool) {
             Ctor f; f.kind = 1; f.i = 0; Ctor tr; tr.kind = 1; tr.i = 1; all = {f, tr};
+        } else if (is_tuple(t)) {
+            Ctor c; c.kind = 5; all = {c};
         } else return false;
         for (auto& c : all) {
             bool found = false;
