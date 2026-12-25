@@ -1140,7 +1140,7 @@ private:
                 return;
             }
             case Pattern::Kind::Int: w("if (!(" + src + " == " + int_lit(p.int_value) + ")) goto " + fail + ";"); return;
-            case Pattern::Kind::Tuple: {
+            case Pattern::Kind::Tuple: case Pattern::Kind::Struct: {
                 std::string v = src;
                 TypeP tt = st;
                 if (opt) { w("if (!" + src + ".has_value()) goto " + fail + ";"); v = "(*" + src + ")"; tt = st->a; }

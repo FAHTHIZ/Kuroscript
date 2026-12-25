@@ -53,6 +53,9 @@ bool space_between(const Token& prev, const Token& cur, bool prev_unary) {
         c == Tok::Dot || c == Tok::Question || c == Tok::Colon)
         return false;
     if (p == Tok::LParen || p == Tok::LBracket || p == Tok::Dot) return false;
+    // `, .. }` in a struct pattern keeps its spaces; ranges `a..b` stay tight.
+    if ((p == Tok::Comma || p == Tok::LBrace) && c == Tok::DotDot) return true;
+    if (p == Tok::DotDot && c == Tok::RBrace) return true;
     if (p == Tok::DotDot || p == Tok::DotDotEq || c == Tok::DotDot || c == Tok::DotDotEq) return false;
     if (prev_unary) return false;
     // `>>` and `>>=` are written as two adjacent tokens; keep them together.

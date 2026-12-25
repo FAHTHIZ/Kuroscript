@@ -55,6 +55,7 @@ checks that for every conformance program, including stderr and exit codes.
 | **Fast when it counts** | Native code is within reach of C on numeric work and beat Node.js on all five [benchmarks](benchmarks/README.md). |
 | **Simple memory model** | Mutable value semantics: copy-on-write values, deterministic reference counting, no cycles, no GC pauses, no lifetimes. Functions mutate a caller's value only through explicit `var` parameters (`grow(&xs)`), checked for exclusive access at compile time. |
 | **Errors are values** | A built-in `Result<T, E>` and a postfix `?` that propagates failure. No exceptions, no unwinding, no hidden control flow. |
+| **Expressive data** | Structs, enums with payloads, tuples, recursive types, and patterns that destructure all of them: `Rect(Point { x, .. }, _) \| Dot(x) if x > 0 => ...`, with `if`/`match` as expressions. |
 | **Real generics** | Generic functions and types with trait bounds, user traits, conditional `impl ... where T: Bound`, compiled by monomorphization. |
 | **One tool** | `kuro` runs, tests, builds, formats, documents, checks your toolchain and serves the language server. |
 

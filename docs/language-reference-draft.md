@@ -340,8 +340,12 @@ single_pattern  = "_"
                 | IDENT
                 | IDENT "." IDENT
                 | IDENT "(" [ pattern_list ] ")"
-                | "(" pattern_list ")" ;
+                | "(" pattern_list ")"
+                | IDENT "{" [ field_patterns ] "}" ;
 pattern_list    = pattern { "," pattern } [ "," ] ;
+field_patterns  = ".."
+                | field_pattern { "," field_pattern } [ "," [ ".." ] ] ;
+field_pattern   = IDENT [ ":" pattern ] ;
 int_literal     = [ "-" ] INT ;
 ```
 
@@ -382,6 +386,39 @@ Output:
 
 ```text
 2.5 A B barely
+```
+
+### Struct patterns
+
+`Point { x: 0, y }` matches a `Point` whose `x` is `0` and binds `y`; a field written alone binds a
+variable of the same name. Every field must be listed unless the pattern ends with `..`, so adding
+a field to a struct points at each pattern that should consider it. Struct patterns nest inside
+variant, tuple and other struct patterns, and `let`, `var` and `for` can destructure with them.
+As with `if` and `while` conditions, a struct literal used as a `match` subject needs parentheses.
+
+```kuro
+struct Point {
+    x: Int
+    y: Int
+}
+
+fn describe(p: Point) -> String {
+    return match p {
+        Point { x: 0, y: 0 } => "origin",
+        Point { x: 0, .. } => "on the y axis",
+        Point { x, y } if x == y => "diagonal at {x}",
+        _ => "elsewhere",
+    }
+}
+
+let Point { x, y: height } = Point { x: 2, y: 7 }
+print("{describe(Point { x: 0, y: 3 })}, {describe(Point { x: 4, y: 4 })}, {x} {height}")
+```
+
+Output:
+
+```text
+on the y axis, diagonal at 4, 2 7
 ```
 
 A bare identifier pattern is a binding unless semantic analysis resolves it as a unit enum variant. A qualified or payload-carrying enum pattern is treated as a variant. The checker, not the parser, determines whether the match is exhaustive and whether arms are unreachable.

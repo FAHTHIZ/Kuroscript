@@ -48,8 +48,9 @@ struct Pattern;
 using PatternP = std::unique_ptr<Pattern>;
 struct Pattern {
     // Or: `a | b | c`, alternatives in `subpatterns`. Range: Int `int_value..range_hi` or
-    // `int_value..=range_hi`.
-    enum class Kind { Wildcard, Binding, Int, String, Bool, Null, Variant, Or, Range, Tuple };
+    // `int_value..=range_hi`. Struct: `Name { f: p, g, .. }`, field names parallel to
+    // `subpatterns`; the checker rewrites them into declaration order with `_` for the rest.
+    enum class Kind { Wildcard, Binding, Int, String, Bool, Null, Variant, Or, Range, Tuple, Struct };
     Kind kind = Kind::Wildcard;
     std::string name;            // binding name or variant name
     std::string enum_name;       // optional qualifier: Shape.Circle
@@ -59,6 +60,8 @@ struct Pattern {
     bool bool_value = false;
     std::string string_value;
     std::vector<PatternP> subpatterns;
+    std::vector<std::string> field_names; // Struct
+    bool has_rest = false;                // Struct: ends with `..`
     Span span;
     // semantic annotations
     int variant_index = -1;

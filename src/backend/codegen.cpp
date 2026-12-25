@@ -670,7 +670,7 @@ private:
                 emit(Op::Load, src); push_int(p.int_value); emit(Op::Eq);
                 fails.push_back(emit(Op::JumpIfFalse));
                 return;
-            case Pattern::Kind::Tuple:
+            case Pattern::Kind::Tuple: case Pattern::Kind::Struct:
                 for (std::size_t i = 0; i < p.subpatterns.size(); ++i) {
                     Pattern& sub = *p.subpatterns[i];
                     if (sub.kind == Pattern::Kind::Wildcard) continue;

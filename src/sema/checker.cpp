@@ -173,8 +173,16 @@ private:
         P.modules.push_back(std::move(m));
     }
     // A destructuring `let`/`for`: the value must be a tuple of exactly the pattern's shape.
-    bool check_shape(const Pattern& p, TypeP t) {
-        if (is_error(t) || p.kind != Pattern::Kind::Tuple) return true;
+    bool check_shape(Pattern& p, TypeP t) {
+        if (is_error(t)) return true;
+        if (p.kind == Pattern::Kind::Struct) {
+            if (!struct_pattern_fields(p, t)) return false;
+            const std::vector<TypeP> fts = P.structs[static_cast<std::size_t>(t->decl)].field_types;
+            bool ok = true;
+            for (std::size_t i = 0; i < fts.size(); ++i) ok = check_shape(*p.subpatterns[i], fts[i]) && ok;
+            return ok;
+        }
+        if (p.kind != Pattern::Kind::Tuple) return true;
         if (!is_tuple(t)) { err(p.span, "cannot destructure a value of type " + type_name(t) + " as a tuple"); return false; }
         const std::vector<TypeP> elems = P.structs[static_cast<std::size_t>(t->decl)].field_types;
         if (elems.size() != p.subpatterns.size()) {
@@ -184,6 +192,47 @@ private:
         }
         bool ok = true;
         for (std::size_t i = 0; i < elems.size(); ++i) ok = check_shape(*p.subpatterns[i], elems[i]) && ok;
+        return ok;
+    }
+    // Validates `Name { f: p, .. }` against the struct type `t`, then rewrites its fields into
+    // declaration order, filling the unnamed ones with `_` (so the backends see a tuple shape).
+    bool struct_pattern_fields(Pattern& p, TypeP t) {
+        if (!t || t->kind != TK::Struct || is_tuple(t)) {
+            err(p.span, "struct pattern '" + p.name + "' cannot match a value of type " + type_name(t));
+            return false;
+        }
+        const StructInfo& s = P.structs[static_cast<std::size_t>(t->decl)];
+        const std::string& base = s.base.empty() ? s.name : s.base;
+        if (p.name != base) {
+            err(p.span, "struct pattern '" + p.name + "' cannot match a value of type " + type_name(t), "the value is a '" + base + "'");
+            return false;
+        }
+        std::vector<PatternP> ordered(s.field_names.size());
+        bool ok = true;
+        for (std::size_t i = 0; i < p.field_names.size(); ++i) {
+            const auto it = std::find(s.field_names.begin(), s.field_names.end(), p.field_names[i]);
+            if (it == s.field_names.end()) {
+                err(p.subpatterns[i]->span, "struct '" + base + "' has no field named '" + p.field_names[i] + "'");
+                ok = false;
+                continue;
+            }
+            auto& slot = ordered[static_cast<std::size_t>(it - s.field_names.begin())];
+            if (slot) { err(p.subpatterns[i]->span, "field '" + p.field_names[i] + "' appears twice in the pattern"); ok = false; continue; }
+            slot = std::move(p.subpatterns[i]);
+        }
+        std::string missing;
+        for (std::size_t i = 0; i < ordered.size(); ++i) {
+            if (ordered[i]) continue;
+            if (!p.has_rest) missing += (missing.empty() ? "'" : ", '") + s.field_names[i] + "'";
+            ordered[i] = std::make_unique<Pattern>();
+            ordered[i]->span = p.span;
+        }
+        if (!missing.empty() && ok) {
+            err(p.span, "struct pattern does not mention field(s) " + missing, "list them, or end the pattern with '..' to ignore the rest");
+            ok = false;
+        }
+        p.subpatterns = std::move(ordered);
+        p.field_names = s.field_names;
         return ok;
     }
     // "field 'x'", or "element 1" for a tuple.
@@ -3302,6 +3351,15 @@ private:
                 for (std::size_t i = 0; i < elems.size(); ++i) pattern(*p.subpatterns[i], elems[i]);
                 return;
             }
+            case Pattern::Kind::Struct: {
+                if (!struct_pattern_fields(p, t)) {
+                    for (auto& sp : p.subpatterns) if (sp) pattern(*sp, T.error_t());
+                    return;
+                }
+                const std::vector<TypeP> fts = P.structs[static_cast<std::size_t>(t->decl)].field_types;
+                for (std::size_t i = 0; i < fts.size(); ++i) pattern(*p.subpatterns[i], fts[i]);
+                return;
+            }
             case Pattern::Kind::Range:
                 if (t->kind != TK::Int) { err(p.span, "range pattern cannot match a value of type " + type_name(t)); return; }
                 if (p.range_inclusive ? p.int_value > p.range_hi : p.int_value >= p.range_hi)
@@ -3394,7 +3452,7 @@ private:
             case Pattern::Kind::Null: c.kind = 2; return true;
             case Pattern::Kind::Int: c.kind = 3; c.i = p->int_value; return true;
             case Pattern::Kind::String: c.kind = 4; c.s = p->string_value; return true;
-            case Pattern::Kind::Tuple: c.kind = 5; return true;
+            case Pattern::Kind::Tuple: case Pattern::Kind::Struct: c.kind = 5; return true;
             default: return false;
         }
     }
@@ -3416,7 +3474,7 @@ private:
             for (std::size_t v = 0; v < P.enums[static_cast<std::size_t>(t->decl)].variants.size(); ++v) { Ctor c; c.kind = 0; c.i = static_cast<std::int64_t>(v); all.push_back(c); }
         } else if (t->kind == TK::Bool) {
             Ctor f; f.kind = 1; f.i = 0; Ctor tr; tr.kind = 1; tr.i = 1; all = {f, tr};
-        } else if (is_tuple(t)) {
+        } else if (t->kind == TK::Struct) {
             Ctor c; c.kind = 5; all = {c};
         } else return false;
         for (auto& c : all) {

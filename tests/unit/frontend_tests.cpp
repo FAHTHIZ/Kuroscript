@@ -169,7 +169,11 @@ print(twice(Sq { s: 2.0 }))
     {"tuple element out of range", "let t = (1, 2)\nprint(t.5)\n", {"has no element 5"}, false},
     {"tuple element type mismatch", "let t: (Int, String) = (1, 2)\n", {"element 1: expected String"}, false},
     {"destructure a non-tuple", "let (a, b) = 3\n", {"cannot destructure a value of type Int as a tuple"}, false},
-    {"refutable let pattern", "let (a, 1) = (2, 1)\n", {"only names, '_' and tuple patterns can be destructured here"}, false},
+    {"refutable let pattern", "let (a, 1) = (2, 1)\n", {"only names, '_', tuple and struct patterns can be destructured here"}, false},
+    {"struct patterns match and destructure", "struct P { x: Int, y: Int }\nlet P { x, y: h } = P { x: 1, y: 2 }\nlet v = match (P { x: 0, y: 5 }) {\n    P { x: 0, y } => y\n    P { .. } => 0\n}\nprint(\"{x} {h} {v}\")\n", {}, true},
+    {"struct pattern must name every field", "struct P { x: Int, y: Int }\nfn f(p: P) -> Int { return match p { P { x } => x } }\n", {"struct pattern does not mention field(s) 'y'", "end the pattern with '..'"}, false},
+    {"struct pattern unknown field", "struct P { x: Int }\nfn f(p: P) -> Int { return match p { P { z, .. } => 1 } }\n", {"struct 'P' has no field named 'z'"}, false},
+    {"struct pattern of the wrong type", "struct P { x: Int }\nstruct Q { x: Int }\nfn f(p: P) -> Int { return match p { Q { x } => x } }\n", {"struct pattern 'Q' cannot match a value of type P"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

@@ -25,6 +25,8 @@ PatternP clone_pattern(const Pattern& p) {
     c->bool_value = p.bool_value;
     c->string_value = p.string_value;
     for (auto& s : p.subpatterns) c->subpatterns.push_back(clone_pattern(*s));
+    c->field_names = p.field_names;
+    c->has_rest = p.has_rest;
     c->span = p.span;
     c->variant_index = p.variant_index;
     c->slot = p.slot;

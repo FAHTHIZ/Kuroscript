@@ -468,15 +468,17 @@ private:
     // Lowers an irrefutable tuple pattern bound to `src` into one `let` per name.
     void destructure(const Pattern& p, const std::string& src, const Span& src_span, bool mut, const Span& span,
                      std::vector<StmtP>& out) {
-        if (p.kind != Pattern::Kind::Tuple) {
-            diags_.error("parser", p.span, "only names, '_' and tuple patterns can be destructured here", "use 'match' for patterns that can fail");
+        if (p.kind != Pattern::Kind::Tuple && p.kind != Pattern::Kind::Struct) {
+            diags_.error("parser", p.span, "only names, '_', tuple and struct patterns can be destructured here", "use 'match' for patterns that can fail");
             return;
         }
         for (std::size_t i = 0; i < p.subpatterns.size(); ++i) {
             const Pattern& sp = *p.subpatterns[i];
             if (sp.kind == Pattern::Kind::Wildcard) continue;
             auto base = make(Expr::Kind::Ident, src_span); base->text = src;
-            auto f = make(Expr::Kind::Field, sp.span); f->text = "_" + std::to_string(i); f->left = std::move(base);
+            auto f = make(Expr::Kind::Field, sp.span);
+            f->text = p.kind == Pattern::Kind::Struct ? p.field_names[i] : "_" + std::to_string(i);
+            f->left = std::move(base);
             auto s = std::make_unique<Stmt>();
             s->kind = Stmt::Kind::Let; s->span = span; s->mutable_binding = mut; s->expr = std::move(f);
             if (sp.kind == Pattern::Kind::Binding) {
@@ -499,8 +501,8 @@ private:
                 advance();
                 s->kind = Stmt::Kind::Let;
                 s->mutable_binding = start.type == Tok::Var;
-                if (check(Tok::LParen)) {
-                    // `let (a, b) = e` binds a hidden temporary, then each name from its elements.
+                if (check(Tok::LParen) || (check(Tok::Ident) && peek(1).type == Tok::LBrace)) {
+                    // `let (a, b) = e` (or `let Point { x, y } = e`) binds a hidden temporary, then each name from its elements.
                     auto pat = single_pattern();
                     s->name = "_$" + std::to_string(hidden_++); s->name_span = pat->span;
                     if (match(Tok::Colon)) s->declared_type = type();
@@ -541,7 +543,7 @@ private:
                 advance();
                 s->kind = Stmt::Kind::For;
                 PatternP pat;
-                if (check(Tok::LParen)) {
+                if (check(Tok::LParen) || (check(Tok::Ident) && peek(1).type == Tok::LBrace)) {
                     pat = single_pattern();
                     s->name = "_$" + std::to_string(hidden_++); s->name_span = pat->span;
                 } else {
@@ -1154,6 +1156,30 @@ private:
                 p->kind = Pattern::Kind::Variant;
             }
             p->name = name;
+            if (p->kind != Pattern::Kind::Variant && check(Tok::LBrace)) {
+                // `Point { x, y: 0, .. }`
+                advance();
+                p->kind = Pattern::Kind::Struct;
+                skip_semicolons();
+                while (!check(Tok::RBrace)) {
+                    if (match(Tok::DotDot)) { p->has_rest = true; skip_semicolons(); break; }
+                    const Token& f = expect(Tok::Ident, "expected a field name in the struct pattern");
+                    p->field_names.push_back(f.text);
+                    if (match(Tok::Colon)) {
+                        p->subpatterns.push_back(pattern());
+                    } else {
+                        auto b = std::make_unique<Pattern>();
+                        b->kind = Pattern::Kind::Binding; b->name = f.text; b->span = f.span;
+                        p->subpatterns.push_back(std::move(b));
+                    }
+                    skip_semicolons();
+                    if (!match(Tok::Comma)) break;
+                    skip_semicolons();
+                }
+                const Token& close = expect(Tok::RBrace, "expected '}' to close the struct pattern", "write the fields as Point { x, y: 0, .. }");
+                if (close.span.line == p->span.line) p->span.len = close.span.col + close.span.len - p->span.col;
+                return p;
+            }
             if (match(Tok::LParen)) {
                 p->kind = Pattern::Kind::Variant;
                 if (!check(Tok::RParen)) {
