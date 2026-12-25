@@ -134,7 +134,7 @@ public:
     bool run() {
         collect_types();
         resolve_type_members();
-        check_infinite_types();
+        check_uninhabited_types();
         collect_trait_methods();
         collect_functions();
         check_consts();
@@ -746,52 +746,49 @@ private:
         for (auto& b : bounds) check_bound(b.param, b.arg, b.span, b.owner);
     }
 
-    // A struct or enum may not contain itself by value (it would have infinite size).
-    void check_infinite_types() {
+    // Recursive structs and enums are allowed (the native backend boxes the recursive fields), but
+    // a type must have a finite value: a struct whose fields always contain another value of the
+    // same type, or an enum whose every variant does, could never be constructed.
+    void check_uninhabited_types() {
         const std::size_t ns = P.structs.size();
         const std::size_t total = ns + P.enums.size();
-        std::vector<std::vector<std::size_t>> edges(total);
-        auto node_of = [&](TypeP t) -> long {
-            if (t && t->kind == TK::Optional) t = t->a;
-            if (!t) return -1;
-            if (t->kind == TK::Struct) return t->decl;
-            if (t->kind == TK::Enum) return static_cast<long>(ns) + t->decl;
-            return -1;
+        std::vector<char> ok(total, 0);
+        auto finite = [&](TypeP t) {
+            if (!t) return true;
+            if (t->kind == TK::Struct) return ok[static_cast<std::size_t>(t->decl)] != 0;
+            if (t->kind == TK::Enum) return ok[ns + static_cast<std::size_t>(t->decl)] != 0;
+            return true; // optionals, arrays, maps and functions all have an empty value
         };
-        for (std::size_t i = 0; i < ns; ++i)
-            for (TypeP f : P.structs[i].field_types) if (long n = node_of(f); n >= 0) edges[i].push_back(static_cast<std::size_t>(n));
-        for (std::size_t i = 0; i < P.enums.size(); ++i)
-            for (auto& v : P.enums[i].variants)
-                for (TypeP f : v.payload) if (long n = node_of(f); n >= 0) edges[ns + i].push_back(static_cast<std::size_t>(n));
-        std::vector<int> state(total, 0);
-        std::function<bool(std::size_t)> dfs = [&](std::size_t n) -> bool {
-            state[n] = 1;
-            for (auto m : edges[n]) {
-                if (state[m] == 1) return true;
-                if (state[m] == 0 && dfs(m)) return true;
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (std::size_t i = 0; i < total; ++i) {
+                if (ok[i]) continue;
+                bool f;
+                if (i < ns) {
+                    f = true;
+                    for (TypeP ft : P.structs[i].field_types) f = f && finite(ft);
+                } else {
+                    const auto& vs = P.enums[i - ns].variants;
+                    f = vs.empty();
+                    for (auto& v : vs) {
+                        bool all = true;
+                        for (TypeP pt : v.payload) all = all && finite(pt);
+                        f = f || all;
+                    }
+                }
+                if (f) { ok[i] = 1; changed = true; }
             }
-            state[n] = 2;
-            return false;
-        };
+        }
         for (std::size_t i = 0; i < total; ++i) {
-            const int origin = i < ns ? P.structs[i].origin : P.enums[i - ns].origin;
-            if (origin >= 0 && static_cast<std::size_t>(origin) != (i < ns ? i : i - ns)) continue; // report templates, not instances
-            std::fill(state.begin(), state.end(), 0);
-            if (dfs(i)) {
-                const bool is_struct = i < ns;
-                const Span sp = is_struct ? P.structs[i].decl->name_span : P.enums[i - ns].decl->name_span;
-                const std::string name = is_struct ? P.structs[i].name : P.enums[i - ns].name;
-                // Report only types that are themselves on a cycle.
-                std::fill(state.begin(), state.end(), 0);
-                std::function<bool(std::size_t)> reaches = [&](std::size_t n) -> bool {
-                    state[n] = 1;
-                    for (auto m : edges[n]) { if (m == i) return true; if (state[m] == 0 && reaches(m)) return true; }
-                    return false;
-                };
-                if (reaches(i))
-                    err(sp, "type '" + name + "' contains itself by value and would have infinite size",
-                        "store recursive values in an array, for example children: [" + name + "]");
-            }
+            if (ok[i]) continue;
+            const bool is_struct = i < ns;
+            const int origin = is_struct ? P.structs[i].origin : P.enums[i - ns].origin;
+            if (origin >= 0 && static_cast<std::size_t>(origin) != (is_struct ? i : i - ns)) continue; // report templates, not instances
+            const Span sp = is_struct ? P.structs[i].decl->name_span : P.enums[i - ns].decl->name_span;
+            const std::string name = is_struct ? P.structs[i].name : P.enums[i - ns].name;
+            err(sp, "type '" + name + "' can never be constructed: every value of it contains another value of a recursive type",
+                is_struct ? "make the recursive field optional, for example next: " + name + "?"
+                          : "add a variant that does not contain '" + name + "', for example Leaf");
         }
     }
 
@@ -1777,19 +1774,23 @@ private:
             default: return true;
         }
     }
-    bool comparable_eq(TypeP t) const {
+    bool comparable_eq(TypeP t) const { std::set<TypeP> seen; return comparable_eq(t, seen); }
+    // `seen` breaks cycles through recursive structs and enums (a cycle adds no new requirement).
+    bool comparable_eq(TypeP t, std::set<TypeP>& seen) const {
         if (!t) return false;
         switch (t->kind) {
             case TK::Fn: case TK::Void: return false;
             case TK::Param: return (tparams_[static_cast<std::size_t>(t->decl)].builtin & B_Eq) != 0;
-            case TK::Array: case TK::Optional: return comparable_eq(t->a);
-            case TK::Map: return comparable_eq(t->b);
+            case TK::Array: case TK::Optional: return comparable_eq(t->a, seen);
+            case TK::Map: return comparable_eq(t->b, seen);
             case TK::Struct:
-                for (TypeP f : P.structs[static_cast<std::size_t>(t->decl)].field_types) if (!comparable_eq(f)) return false;
+                if (!seen.insert(t).second) return true;
+                for (TypeP f : P.structs[static_cast<std::size_t>(t->decl)].field_types) if (!comparable_eq(f, seen)) return false;
                 return true;
             case TK::Enum:
+                if (!seen.insert(t).second) return true;
                 for (auto& v : P.enums[static_cast<std::size_t>(t->decl)].variants)
-                    for (TypeP f : v.payload) if (!comparable_eq(f)) return false;
+                    for (TypeP f : v.payload) if (!comparable_eq(f, seen)) return false;
                 return true;
             default: return true;
         }

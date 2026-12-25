@@ -55,7 +55,7 @@ The active model is **mutable value semantics with copy-on-write**, documented i
 
 This is not a Rust-style borrow checker. The earlier idea of inferred lifetimes, user-visible borrowing, weak references and general shared-reference handles is **not** the implemented model and should not be mixed into the current semantics without a deliberate redesign.
 
-Important limitations remain: reference counts are non-atomic; there are no consuming `sink` parameters or last-use moves; resource values cannot yet express unique, non-copyable ownership; and some recursive data structures need an array/map indirection. Do not claim concurrent sharing is safe merely because ordinary single-threaded value semantics are isolated.
+Important limitations remain: reference counts are non-atomic; there are no consuming `sink` parameters or last-use moves; resource values cannot yet express unique, non-copyable ownership. Do not claim concurrent sharing is safe merely because ordinary single-threaded value semantics are isolated.
 
 ## Concurrency: a future design area
 

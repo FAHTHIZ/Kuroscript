@@ -1,0 +1,15 @@
+-10
+Expr.Add(Expr.Num(2), Expr.Mul(Expr.Num(3), Expr.Neg(Expr.Num(4))))
+6
+Node { value: 1, next: Node { value: 2, next: Node { value: 3, next: null } } }
+Node { value: 1, next: null }
+false
+true
+[1, 2, 3, 5, 8, 9]
+2
+List.Cons("a", List.Cons("b", List.Nil))
+Folder { name: "sub", info: Meta { count: 11, parent: null } }
+Folder { name: "sub", info: Meta { count: 1, parent: Folder { name: "root", info: Meta { count: 0, parent: null } } } }
+Folder { name: "root", info: Meta { count: 0, parent: null } }
+--- stderr
+--- exit 0

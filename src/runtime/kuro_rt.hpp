@@ -139,6 +139,24 @@ template <class K, class V> struct Map {
     std::size_t size() const { return p ? p->size() : 0; }
 };
 
+// A recursive struct field or enum payload (`next: Node?`, `Add(Expr, Expr)`) is stored behind
+// a shared, copy-on-write pointer so the containing type has a finite size. Reads share the
+// value; `mut()` copies it first when another owner exists, preserving value semantics.
+template <class T> struct Box {
+    std::shared_ptr<T> p;
+    Box() = default;
+    template <class U, class = std::enable_if_t<!std::is_same<std::decay_t<U>, Box>::value &&
+                                                std::is_constructible<T, U&&>::value>>
+    Box(U&& v) : p(std::make_shared<T>(std::forward<U>(v))) {}
+    const T& get() const { return *p; }
+    T& mut() {
+        if (p.use_count() > 1) p = std::make_shared<T>(*p);
+        return *p;
+    }
+};
+template <class T> bool operator==(const Box<T>& a, const Box<T>& b) { return a.p == b.p || (a.p && b.p && *a.p == *b.p); }
+template <class T> bool operator!=(const Box<T>& a, const Box<T>& b) { return !(a == b); }
+
 template <class T> bool operator==(const Array<T>& a, const Array<T>& b) { return a.p == b.p || a.v() == b.v(); }
 template <class T> bool operator!=(const Array<T>& a, const Array<T>& b) { return !(a == b); }
 template <class K, class V> bool operator==(const Map<K, V>& a, const Map<K, V>& b) { return a.p == b.p || a.m() == b.m(); }
@@ -181,6 +199,7 @@ inline std::string to_str(const BoolCell& v, bool = false) { return v.b ? "true"
 inline std::string to_str(const std::string& v, bool nested = false) { return nested ? quote(v) : v; }
 template <class Sig> std::string to_str(const std::function<Sig>&, bool = false) { return "<fn>"; }
 template <class T> std::string to_str(const Opt<T>& v, bool nested = false) { return v ? to_str(*v, nested) : std::string("null"); }
+template <class T> std::string to_str(const Box<T>& b, bool nested = false) { return to_str(b.get(), nested); }
 template <class T> std::string to_str(const Array<T>& a, bool = false) {
     std::string out = "[";
     const auto& v = a.v();

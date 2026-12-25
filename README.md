@@ -172,8 +172,7 @@ Kuro is `0.2.0-dev`: the core language, both backends and the tools work and are
 Linux, macOS and Windows in CI, with an AddressSanitizer/UBSan job and a fuzz-smoke suite.
 It is not yet stable: syntax may change, and there is no package manager or standard library
 beyond the built-in prelude yet. [STATUS.md](STATUS.md) lists exactly what is done and
-tested; [docs/roadmap.md](docs/roadmap.md) lists what comes next (trait objects, a boxed
-type for recursive data, `Result`-returning I/O, a standard library, packages, concurrency,
+tested; [docs/roadmap.md](docs/roadmap.md) lists what comes next (trait objects, `Result`-returning I/O, a standard library, packages, concurrency,
 WebAssembly).
 
 A feature is listed as done only when it is implemented, tested on both backends and

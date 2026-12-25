@@ -137,6 +137,54 @@ Reading a variable in another argument of the same call is allowed and well defi
 arguments are evaluated before the accesses begin: `push_twice(&xs, xs.len())` passes the
 length before the call.
 
+## Recursive types
+
+A struct or enum may contain values of its own type, directly or through other types, so trees,
+expression trees and linked lists are written the obvious way:
+
+```kuro
+enum Expr {
+    Num(Int)
+    Add(Expr, Expr)
+    Mul(Expr, Expr)
+}
+
+fn eval(e: Expr) -> Int {
+    return match e {
+        Expr.Num(n) => n,
+        Expr.Add(a, b) => eval(a) + eval(b),
+        Expr.Mul(a, b) => eval(a) * eval(b),
+    }
+}
+
+struct Node { value: Int, next: Node? }
+
+print(eval(Expr.Add(Expr.Num(2), Expr.Mul(Expr.Num(3), Expr.Num(4)))))
+let list = Node { value: 1, next: Node { value: 2, next: null } }
+print(list.next ?? list)
+```
+
+Output:
+
+```text
+14
+Node { value: 2, next: null }
+```
+
+Recursion does not change the semantics: these are still values. Assigning a tree copies it (in
+constant time, by sharing), and changing one copy never changes another. There is no `Box` to
+write: the native backend stores each field or payload whose type leads back to the containing
+type behind a shared, copy-on-write pointer, and the VM already stores every value that way.
+Because values have no identity, a recursive value is always a tree, never a cycle, so reference
+counting still frees it completely.
+
+A type must have a finite value. `struct Node { next: Node }` and an enum whose every variant
+contains the enum itself are rejected ("can never be constructed"); make the field optional or add
+a variant without the recursion, such as `Leaf`.
+
+Very deep values (a linked list of a million nodes) are destroyed and printed recursively and
+can exhaust the native stack; see the known limitations in `STATUS.md`.
+
 ## Performance guidance
 
 Prefer a `var` parameter to "pass a copy in, return the modified copy". In
@@ -169,7 +217,5 @@ optimizations).
 - **Reference-count elision** in the IR where a value is known to be unique.
 - **Resource types** with deterministic cleanup that cannot be copied (files, sockets, locks).
 - **Atomic counts or per-task heaps** once concurrency exists; counts are non-atomic today.
-- **A boxed indirection type** for recursive structs and enums, which currently must hold
-  themselves through an array or map.
 - **Projections** (Hylo-style `yield` subscripts) so a method can hand out mutable access to
   part of a value, such as an array element, without copying it.

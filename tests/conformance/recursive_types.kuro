@@ -1,0 +1,101 @@
+// Recursive structs and enums: values that contain values of their own type.
+enum Expr {
+    Num(Int)
+    Add(Expr, Expr)
+    Mul(Expr, Expr)
+    Neg(Expr)
+}
+
+fn eval(e: Expr) -> Int {
+    return match e {
+        Expr.Num(n) => n,
+        Expr.Add(a, b) => eval(a) + eval(b),
+        Expr.Mul(a, b) => eval(a) * eval(b),
+        Expr.Neg(a) => -eval(a),
+    }
+}
+
+struct Node { value: Int, next: Node? }
+
+fn sum(n: Node?) -> Int {
+    var total = 0
+    var cur = n
+    while let c = cur {
+        total += c.value
+        cur = c.next
+    }
+    return total
+}
+
+enum Tree {
+    Leaf
+    Branch(Tree, Int, Tree)
+}
+
+fn insert(t: Tree, x: Int) -> Tree {
+    match t {
+        Tree.Leaf => { return Tree.Branch(Tree.Leaf, x, Tree.Leaf) },
+        Tree.Branch(l, v, r) => {
+            if x < v { return Tree.Branch(insert(l, x), v, r) }
+            return Tree.Branch(l, v, insert(r, x))
+        },
+    }
+}
+
+fn walk(t: Tree, var out: [Int]) {
+    match t {
+        Tree.Leaf => {},
+        Tree.Branch(l, v, r) => {
+            walk(l, &out)
+            out.push(v)
+            walk(r, &out)
+        },
+    }
+}
+
+enum List<T> {
+    Nil
+    Cons(T, List<T>)
+}
+
+fn length<T>(xs: List<T>) -> Int {
+    return match xs {
+        List.Nil => 0,
+        List.Cons(_, rest) => 1 + length(rest),
+    }
+}
+
+let e = Expr.Add(Expr.Num(2), Expr.Mul(Expr.Num(3), Expr.Neg(Expr.Num(4))))
+print(eval(e))
+print(e)
+let list = Node { value: 1, next: Node { value: 2, next: Node { value: 3, next: null } } }
+print(sum(list))
+print(list)
+var list2 = list
+list2.next = null
+print(list2)
+print(list == list2)
+print(list.next == Node { value: 2, next: Node { value: 3, next: null } })
+var t = Tree.Leaf
+for x in [5, 2, 8, 1, 9, 3] { t = insert(t, x) }
+var out: [Int] = []
+walk(t, &out)
+print(out)
+let nil: List<String> = List.Nil
+let words = List.Cons("a", List.Cons("b", nil))
+print(length(words))
+print(words)
+
+// Mutual recursion through a struct field, mutated in place: copies stay independent.
+struct Folder { name: String, info: Meta }
+struct Meta { count: Int, parent: Folder? }
+
+var root = Folder { name: "root", info: Meta { count: 0, parent: null } }
+var sub = Folder { name: "sub", info: Meta { count: 1, parent: root } }
+let snapshot = sub
+sub.info.count += 10
+sub.info.parent = null
+print(sub)
+print(snapshot)
+root.info.count = 5
+print(snapshot.info.parent ?? root)

@@ -80,7 +80,11 @@ impl C { fn inc(var self) { self.n += 1 } }
 let c = C { n: 0 }
 c.inc()
 )", {"cannot assign to 'c' because it was declared with 'let'"}, false},
-    {"infinite-size struct rejected", "struct Node { next: Node? }\n", {"infinite"}, false},
+    {"recursive struct through an optional accepted", "struct Node { next: Node? }\n", {}, true},
+    {"recursive enum accepted", "enum E { Leaf\n Pair(E, E) }\n", {}, true},
+    {"struct that always contains itself rejected", "struct Node { next: Node }\n", {"can never be constructed"}, false},
+    {"enum whose every variant recurses rejected", "enum E { A(E)\n B(E, Int) }\n", {"can never be constructed"}, false},
+    {"mutually recursive structs without a base rejected", "struct A { b: B }\nstruct B { a: A }\n", {"can never be constructed"}, false},
     {"unused variable warning", "fn f() {\n    let unused = 3\n}\n", {"unused variable 'unused'"}, true},
     {"unreachable match arm", R"(
 fn f(b: Bool) -> Int { return match b { _ => 0, true => 1 } }

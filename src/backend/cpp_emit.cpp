@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <tuple>
 #include <sstream>
 
 namespace kuro {
@@ -132,8 +133,60 @@ private:
         else if (t->kind == TK::Optional) value_deps(t->a, out);
     }
 
+    // Fields and payloads whose by-value type leads back to the containing type are stored in a
+    // kr::Box so recursive types (`next: Node?`, `Add(Expr, Expr)`) have a finite C++ size.
+    std::set<std::pair<int, int>> boxed_fields_;            // (struct, field)
+    std::set<std::tuple<int, int, int>> boxed_payloads_;    // (enum, variant, index)
+    bool boxed_field(TypeP st, int field) const {
+        return st && st->kind == TK::Struct && boxed_fields_.count({st->decl, field});
+    }
+    bool boxed_payload(TypeP et, int variant, int k) const {
+        return et && et->kind == TK::Enum && boxed_payloads_.count({et->decl, variant, k});
+    }
+    std::string payload(const std::string& v, TypeP et, int variant, int k) const {
+        std::string s = v + ".p" + std::to_string(variant) + "_" + std::to_string(k);
+        return boxed_payload(et, variant, k) ? s + ".get()" : s;
+    }
+    void find_boxed(std::size_t ns, std::size_t ne) {
+        auto key = [&](TypeP t) { return t->kind == TK::Struct ? static_cast<std::size_t>(t->decl) : ns + static_cast<std::size_t>(t->decl); };
+        std::vector<std::vector<std::size_t>> edges(ns + ne);
+        for (std::size_t k = 0; k < ns + ne; ++k) {
+            std::vector<TypeP> deps;
+            if (k < ns) for (auto ft : P.structs[k].field_types) value_deps(ft, deps);
+            else for (auto& v : P.enums[k - ns].variants) for (auto pt : v.payload) value_deps(pt, deps);
+            for (auto d : deps) edges[k].push_back(key(d));
+        }
+        auto reaches = [&](std::size_t from, std::size_t target) {
+            std::vector<char> seen(ns + ne, 0);
+            std::vector<std::size_t> work{from};
+            while (!work.empty()) {
+                std::size_t n = work.back(); work.pop_back();
+                if (n == target) return true;
+                if (seen[n]) continue;
+                seen[n] = 1;
+                for (auto m : edges[n]) work.push_back(m);
+            }
+            return false;
+        };
+        auto recursive = [&](TypeP ft, std::size_t self) {
+            std::vector<TypeP> deps;
+            value_deps(ft, deps);
+            for (auto d : deps) if (reaches(key(d), self)) return true;
+            return false;
+        };
+        for (std::size_t k = 0; k < ns; ++k)
+            for (std::size_t f = 0; f < P.structs[k].field_types.size(); ++f)
+                if (recursive(P.structs[k].field_types[f], k)) boxed_fields_.insert({static_cast<int>(k), static_cast<int>(f)});
+        for (std::size_t e = 0; e < ne; ++e)
+            for (std::size_t v = 0; v < P.enums[e].variants.size(); ++v)
+                for (std::size_t i = 0; i < P.enums[e].variants[v].payload.size(); ++i)
+                    if (recursive(P.enums[e].variants[v].payload[i], ns + e))
+                        boxed_payloads_.insert({static_cast<int>(e), static_cast<int>(v), static_cast<int>(i)});
+    }
+
     void types(std::ostringstream& h) {
         const std::size_t ns = P.structs.size(), ne = P.enums.size();
+        find_boxed(ns, ne);
         // Generic templates (and instances that still mention type parameters) are not emitted.
         auto skip = [&](std::size_t k) { return k < ns ? P.structs[k].is_template : P.enums[k - ns].is_template; };
         for (std::size_t i = 0; i < ns; ++i) if (!skip(i)) h << "struct " << struct_name(static_cast<int>(i)) << ";\n";
@@ -148,8 +201,15 @@ private:
             if (state[k] == 1) unsupported("recursive type stored by value (wrap the recursion in an array or map)");
             state[k] = 1;
             std::vector<TypeP> deps;
-            if (k < ns) for (auto ft : P.structs[k].field_types) value_deps(ft, deps);
-            else for (auto& v : P.enums[k - ns].variants) for (auto pt : v.payload) value_deps(pt, deps);
+            if (k < ns) {
+                for (std::size_t f = 0; f < P.structs[k].field_types.size(); ++f)
+                    if (!boxed_fields_.count({static_cast<int>(k), static_cast<int>(f)})) value_deps(P.structs[k].field_types[f], deps);
+            } else {
+                const auto& vs = P.enums[k - ns].variants;
+                for (std::size_t v = 0; v < vs.size(); ++v)
+                    for (std::size_t i = 0; i < vs[v].payload.size(); ++i)
+                        if (!boxed_payloads_.count({static_cast<int>(k - ns), static_cast<int>(v), static_cast<int>(i)})) value_deps(vs[v].payload[i], deps);
+            }
             for (auto d : deps) visit(key(d));
             state[k] = 2;
             order.push_back(k);
@@ -160,15 +220,21 @@ private:
             if (k < ns) {
                 const StructInfo& s = P.structs[k];
                 h << "struct " << struct_name(static_cast<int>(k)) << " {\n";
-                for (std::size_t f = 0; f < s.field_names.size(); ++f)
-                    h << "    " << ctype(s.field_types[f]) << " f_" << sanitize(s.field_names[f]) << "{};\n";
+                for (std::size_t f = 0; f < s.field_names.size(); ++f) {
+                    const bool boxed = boxed_fields_.count({static_cast<int>(k), static_cast<int>(f)}) != 0;
+                    const std::string ct = ctype(s.field_types[f]);
+                    h << "    " << (boxed ? "kr::Box<" + ct + ">" : ct) << " f_" << sanitize(s.field_names[f]) << "{};\n";
+                }
                 h << "};\n";
             } else {
                 const EnumInfo& e = P.enums[k - ns];
                 h << "struct " << enum_name(static_cast<int>(k - ns)) << " {\n    int tag = 0;\n";
                 for (std::size_t v = 0; v < e.variants.size(); ++v)
-                    for (std::size_t i = 0; i < e.variants[v].payload.size(); ++i)
-                        h << "    " << ctype(e.variants[v].payload[i]) << " p" << v << "_" << i << "{};\n";
+                    for (std::size_t i = 0; i < e.variants[v].payload.size(); ++i) {
+                        const bool boxed = boxed_payloads_.count({static_cast<int>(k - ns), static_cast<int>(v), static_cast<int>(i)}) != 0;
+                        const std::string ct = ctype(e.variants[v].payload[i]);
+                        h << "    " << (boxed ? "kr::Box<" + ct + ">" : ct) << " p" << v << "_" << i << "{};\n";
+                    }
                 h << "};\n";
             }
         }
@@ -484,7 +550,7 @@ private:
             case Expr::Kind::Ident: p.root = var(e.ref_id, e.text); return;
             case Expr::Kind::Field:
                 build_place(*e.left, p);
-                p.steps.push_back({false, false, "", "f_" + sanitize(e.text)});
+                p.steps.push_back({false, false, "", "f_" + sanitize(e.text) + (boxed_field(e.left->type, e.field_index) ? ".mut()" : "")});
                 return;
             case Expr::Kind::Index: {
                 build_place(*e.left, p);
@@ -677,8 +743,13 @@ private:
                     return tmp(e.type, "std::move(*" + o + ")");
                 }
                 const std::string v = std::to_string(e.variant);
-                w("if (" + o + ".tag == " + v + ") return mk" + std::to_string(e.type_id) + "_" + v + "(std::move(" + o + ".p" + v + "_0));");
-                return tmp(e.type, "std::move(" + o + ".p0_0)");
+                TypeP rt = e.left->type;
+                auto take = [&](int variant) {
+                    const std::string s = o + ".p" + std::to_string(variant) + "_0";
+                    return boxed_payload(rt, variant, 0) ? s + ".get()" : "std::move(" + s + ")";
+                };
+                w("if (" + o + ".tag == " + v + ") return mk" + std::to_string(e.type_id) + "_" + v + "(" + take(e.variant) + ");");
+                return tmp(e.type, take(0));
             }
             case Expr::Kind::Call: return call(e);
             case Expr::Kind::MethodCall: return method_call(e);
@@ -692,7 +763,8 @@ private:
             }
             case Expr::Kind::Field: {
                 Val l = expr(*e.left);
-                return {l.code + ".f_" + sanitize(e.text), false};
+                const std::string f = l.code + ".f_" + sanitize(e.text);
+                return {boxed_field(e.left->type, e.field_index) ? f + ".get()" : f, false};
             }
             case Expr::Kind::Index: {
                 auto v = operands({e.left.get(), e.right.get()});
@@ -1036,7 +1108,7 @@ private:
                 if (!et || et->kind != TK::Enum) unsupported("variant pattern on a non-enum value");
                 const auto& var_info = P.enums[static_cast<std::size_t>(et->decl)].variants[static_cast<std::size_t>(p.variant_index)];
                 for (std::size_t i = 0; i < p.subpatterns.size(); ++i)
-                    pattern(*p.subpatterns[i], v + ".p" + std::to_string(p.variant_index) + "_" + std::to_string(i), var_info.payload[i], fail);
+                    pattern(*p.subpatterns[i], payload(v, et, p.variant_index, static_cast<int>(i)), var_info.payload[i], fail);
                 return;
             }
         }
