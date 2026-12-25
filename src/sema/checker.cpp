@@ -519,6 +519,15 @@ private:
     }
     bool implements(TypeP t, int trait) {
         if (is_error(t)) return true;
+        // Int and Float satisfy the prelude operator traits with their built-in operators
+        // (generic instances are checked with the concrete type, so `a + b` stays built-in).
+        if (t->kind == TK::Int || t->kind == TK::Float) {
+            const std::string& n = traits_[static_cast<std::size_t>(trait)].name;
+            const TraitData& td = traits_[static_cast<std::size_t>(trait)];
+            if (td.decl && opt.builtin_files.count(td.decl->name_span.file) &&
+                (n == "Add" || n == "Sub" || n == "Mul" || n == "Div" || n == "Rem" || n == "Neg"))
+                return true;
+        }
         if (t->kind == TK::Param) {
             const auto& ts = tparams_[static_cast<std::size_t>(t->decl)].traits;
             return std::find(ts.begin(), ts.end(), trait) != ts.end();
@@ -1730,8 +1739,24 @@ private:
             require(*s.expr, got, want, "type mismatch in assignment");
             return;
         }
-        TypeP got = expr(*s.expr, want);
         const std::string op = s.assign_op.substr(0, s.assign_op.size() - 1);
+        if (operator_trait(op, false) && overloadable(want)) {
+            if (!simple_place(*s.target)) {
+                err(s.span, "compound assignment '" + s.assign_op + "' on " + type_name(want) + " needs a variable or field target",
+                    "write it out: target = target " + op + " value");
+                expr(*s.expr, nullptr);
+                return;
+            }
+            auto bin = std::make_unique<Expr>();
+            bin->kind = Expr::Kind::Binary; bin->span = s.span; bin->op = op;
+            bin->left = clone_expr(*s.target); bin->right = std::move(s.expr);
+            s.expr = std::move(bin);
+            s.assign_op = "=";
+            TypeP got = expr(*s.expr, want);
+            require(*s.expr, got, want, "compound assignment '" + op + "='");
+            return;
+        }
+        TypeP got = expr(*s.expr, want);
         TypeP result = arith_result(op, want, got, s.span);
         if (!is_error(result) && !is_error(want) && result != want)
             err(s.span, "compound assignment '" + s.assign_op + "' produces " + type_name(result) + " but the target is " + type_name(want));
@@ -1740,6 +1765,10 @@ private:
         ctx->next_slot += 8;
     }
 
+    static bool simple_place(const Expr& x) {
+        if (x.kind == Expr::Kind::Ident) return true;
+        return x.kind == Expr::Kind::Field && simple_place(*x.left);
+    }
     static bool is_bitwise(const std::string& op) {
         return op == "&" || op == "|" || op == "^" || op == "<<" || op == ">>";
     }
@@ -1814,6 +1843,7 @@ private:
                     if (t->kind != TK::Int) { err(e.span, "operator '~' requires Int, found " + type_name(t)); return set(e, T.error_t()); }
                     return set(e, t);
                 }
+                if (overloadable(t)) return overloaded_operator(e, t, "Neg", true);
                 if (!numeric_like(t)) { err(e.span, "operator '-' requires Int or Float, found " + type_name(t)); return set(e, T.error_t()); }
                 return set(e, t);
             }
@@ -2042,6 +2072,55 @@ private:
         return best.empty() ? std::string{} : "did you mean '" + best + "'?";
     }
 
+    // ---- operator overloading: `a + b` on a struct, enum or type parameter calls the
+    // prelude trait method (`Add.add`), so `impl Add for Vec2` gives Vec2 a `+`.
+    static const char* operator_trait(const std::string& op, bool unary) {
+        if (unary) return op == "-" ? "Neg" : nullptr;
+        if (op == "+") return "Add";
+        if (op == "-") return "Sub";
+        if (op == "*") return "Mul";
+        if (op == "/") return "Div";
+        if (op == "%") return "Rem";
+        return nullptr;
+    }
+    static std::string trait_method_name(const std::string& trait) {
+        std::string m = trait;
+        m[0] = static_cast<char>(m[0] - 'A' + 'a');
+        return m;
+    }
+    bool overloadable(TypeP t) const {
+        if (!t) return false;
+        if (t->kind == TK::Struct) return !is_tuple(t);
+        if (t->kind == TK::Enum) return true;
+        return t->kind == TK::Param && !has_builtin(t, B_Num);
+    }
+    // Rewrites `e` (Binary with `left`/`right`, or Unary with `right`) into a method call on
+    // the already-checked operand `lhs` of type `l`.
+    TypeP overloaded_operator(Expr& e, TypeP l, const std::string& trait, bool unary) {
+        const auto ti = trait_index.find(trait);
+        const std::string m = trait_method_name(trait);
+        const std::string shown = unary ? "-" : e.op;
+        if (ti == trait_index.end() || !implements(l, ti->second)) {
+            if (l->kind == TK::Param)
+                err(e.span, "operator '" + shown + "' is not defined for type parameter '" + l->name + "'",
+                    "add a bound: " + l->name + ": Num for numbers, or " + l->name + ": " + trait + " for any type that implements it");
+            else
+                err(e.span, "operator '" + shown + "' is not defined for " + type_name(l),
+                    "implement the " + trait + " trait: impl " + trait + " for " + type_name(l) + " { fn " + m + "(self" +
+                        (unary ? "" : ", other: " + type_name(l)) + ") -> " + type_name(l) + " { ... } }");
+            if (!unary) expr(*e.right, nullptr);
+            return set(e, T.error_t());
+        }
+        if (unary) e.left = std::move(e.right);
+        else e.args.push_back(std::move(e.right));
+        e.right.reset();
+        e.kind = Expr::Kind::MethodCall;
+        e.text = m;
+        prechecked_ = {e.left.get(), l};
+        return method_call(e, nullptr);
+    }
+    std::pair<const Expr*, TypeP> prechecked_{nullptr, nullptr};
+
     TypeP binary(Expr& e) {
         const std::string& op = e.op;
         if (op == "==" || op == "!=") {
@@ -2063,6 +2142,7 @@ private:
             return set(e, T.bool_t());
         }
         TypeP l = expr(*e.left, nullptr);
+        if (const char* trait = operator_trait(op, false); trait && overloadable(l)) return overloaded_operator(e, l, trait, false);
         TypeP r = expr(*e.right, l);
         if (op == "<" || op == "<=" || op == ">" || op == ">=") {
             if (is_error(l) || is_error(r)) return set(e, T.bool_t());
@@ -2597,8 +2677,14 @@ private:
 
     TypeP method_call(Expr& e, TypeP expected) {
         bool bare = false;
-        if (TypeP ty = type_ref(*e.left, bare)) return set(e, static_call(e, ty, bare, expected));
-        TypeP rt = expr(*e.left, nullptr);
+        TypeP rt = nullptr;
+        if (prechecked_.first == e.left.get()) {
+            rt = prechecked_.second; // an overloaded operator's operand, checked already
+            prechecked_ = {nullptr, nullptr};
+        } else {
+            if (TypeP ty = type_ref(*e.left, bare)) return set(e, static_call(e, ty, bare, expected));
+            rt = expr(*e.left, nullptr);
+        }
         member_site(e.span, rt);
         if (is_error(rt)) { for (auto& a : e.args) expr(*a, nullptr); return set(e, rt); }
 

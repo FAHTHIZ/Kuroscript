@@ -1,0 +1,34 @@
+// Operator traits: `a + b` on a struct, enum or type parameter calls `Add.add`, and likewise
+// `-` (Sub), `*` (Mul), `/` (Div), `%` (Rem) and unary `-` (Neg). Compound assignments such as
+// `+=` use the same traits. Int and Float satisfy them through their built-in operators, so
+// `T: Add` accepts numbers too.
+
+/// `a + b`. Implement it to give a type a `+` (and `+=`): `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }`.
+trait Add {
+    fn add(self, other: Self) -> Self
+}
+
+/// `a - b` for a type that implements it.
+trait Sub {
+    fn sub(self, other: Self) -> Self
+}
+
+/// `a * b` for a type that implements it.
+trait Mul {
+    fn mul(self, other: Self) -> Self
+}
+
+/// `a / b` for a type that implements it.
+trait Div {
+    fn div(self, other: Self) -> Self
+}
+
+/// `a % b` for a type that implements it.
+trait Rem {
+    fn rem(self, other: Self) -> Self
+}
+
+/// `-a` for a type that implements it.
+trait Neg {
+    fn neg(self) -> Self
+}

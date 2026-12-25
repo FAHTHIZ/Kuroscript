@@ -1,0 +1,79 @@
+// Operator overloading through the prelude traits Add, Sub, Mul, Div, Rem and Neg; identical on both backends.
+
+struct Vec2 {
+    x: Float
+    y: Float
+}
+
+impl Add for Vec2 {
+    fn add(self, other: Vec2) -> Vec2 {
+        return Vec2 { x: self.x + other.x, y: self.y + other.y }
+    }
+}
+
+impl Sub for Vec2 {
+    fn sub(self, other: Vec2) -> Vec2 {
+        return Vec2 { x: self.x - other.x, y: self.y - other.y }
+    }
+}
+
+impl Neg for Vec2 {
+    fn neg(self) -> Vec2 {
+        return Vec2 { x: -self.x, y: -self.y }
+    }
+}
+
+struct Money {
+    cents: Int
+}
+
+impl Add for Money {
+    fn add(self, other: Money) -> Money {
+        return Money { cents: self.cents + other.cents }
+    }
+}
+
+impl Mul for Money {
+    fn mul(self, other: Money) -> Money {
+        return Money { cents: self.cents * other.cents / 100 }
+    }
+}
+
+fn total<T: Add>(xs: [T], start: T) -> T {
+    var acc = start
+    for x in xs {
+        acc += x
+    }
+    return acc
+}
+
+struct Body {
+    pos: Vec2
+}
+
+let a = Vec2 { x: 1.0, y: 2.0 }
+let b = Vec2 { x: 0.5, y: -1.0 }
+let c = a + b - Vec2 { x: 1.0, y: 1.0 }
+print("{c.x} {c.y}")
+let d = -a
+print("{d.x} {d.y}")
+var body = Body { pos: a }
+body.pos += b
+body.pos -= b
+body.pos += b
+print("{body.pos.x} {body.pos.y}")
+let m = total([Money { cents: 150 }, Money { cents: 275 }], Money { cents: 0 })
+print(m.cents)
+print((Money { cents: 300 } * Money { cents: 250 }).cents)
+print(1 + 2 * 3)
+
+fn total_num<T: Add>(xs: [T], s: T) -> T {
+    var a = s
+    for x in xs {
+        a = a + x
+    }
+    return a
+}
+print(total_num([1, 2, 3], 0))
+print(total_num([1.5, 2.0], 0.5))
+print(-total_num([1], 0))

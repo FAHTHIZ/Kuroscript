@@ -176,6 +176,9 @@ print(twice(Sq { s: 2.0 }))
     {"struct pattern of the wrong type", "struct P { x: Int }\nstruct Q { x: Int }\nfn f(p: P) -> Int { return match p { Q { x } => x } }\n", {"struct pattern 'Q' cannot match a value of type P"}, false},
     {"if let and while let take patterns", "enum S { C(Int), D }\nvar xs = [S.C(1), S.D]\nvar i = 0\nwhile let C(n) = xs[i] {\n    i += n\n}\nif let (a, 2) = (1, 2) { print(a) } else { print(0) }\nprint(i)\n", {}, true},
     {"if let pattern of the wrong type", "enum S { C(Int) }\nif let C(r) = 5 {\n    print(r)\n}\n", {"variant pattern 'C' cannot match a value of type Int"}, false},
+    {"operators call trait methods", "trait Add { fn add(self, other: Self) -> Self }\nstruct V { x: Int }\nimpl Add for V { fn add(self, other: V) -> V { return V { x: self.x + other.x } } }\nvar v = V { x: 1 }\nv += V { x: 2 }\nprint((v + v).x)\n", {}, true},
+    {"operator without an impl", "trait Add { fn add(self, other: Self) -> Self }\nstruct V { x: Int }\nlet v = V { x: 1 } + V { x: 2 }\n", {"operator '+' is not defined for V", "impl Add for V"}, false},
+    {"operator on an unbounded type parameter", "fn f<T>(a: T) -> T { return a * a }\n", {"operator '*' is not defined for type parameter 'T'", "add a bound: T: Num for numbers, or T: Mul"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

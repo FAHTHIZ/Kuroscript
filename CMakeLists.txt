@@ -30,7 +30,7 @@ endfunction()
 
 # Compiler library: front end, semantic analysis, bytecode backend and VM (shared by the driver, LSP and tests).
 # The prelude (src/prelude/*.kuro) is compiled with every program, so it is embedded in the core library.
-set(KURO_PRELUDE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/prelude.kuro ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/arrays.kuro ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/strings.kuro)
+set(KURO_PRELUDE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/prelude.kuro ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/arrays.kuro ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/strings.kuro ${CMAKE_CURRENT_SOURCE_DIR}/src/prelude/ops.kuro)
 set(KURO_PRELUDE_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/embedded_prelude.cpp)
 add_custom_command(
     OUTPUT ${KURO_PRELUDE_EMBEDDED}

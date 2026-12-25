@@ -178,6 +178,11 @@ be implemented by hand:
 
 Bounds combine with `+`: `fn f<T: Ord + Describe>(x: T)`.
 
+The prelude's operator traits `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg` are ordinary traits that
+you implement by hand; a bound such as `T: Add` lets a generic function use `+` and `+=` on `T`,
+and `Int` and `Float` satisfy it with their built-in operators. `Num` remains the bound for code that needs all the numeric
+operations of the built-in numbers.
+
 ## Rules the checker enforces
 
 - **Bodies are checked once, at the definition**, against the declared bounds. Inside
@@ -309,6 +314,6 @@ n3
   arguments on enum constructors (`Maybe.Nothing<Int>`; annotate the binding instead).
 - Trait objects / dynamic dispatch (`dyn Trait`), supertraits, generic trait methods,
   associated types.
-- User-defined operator overloading through traits, and inherent (non-trait) methods on
-  primitive types.
+- Inherent (non-trait) methods on primitive types. (Operator overloading is available through
+  the prelude traits `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg`; see the language reference.)
 - A separate-compilation story (dictionaries or witness tables) for packages.

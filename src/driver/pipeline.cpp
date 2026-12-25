@@ -72,6 +72,7 @@ static void add_prelude(Compilation& c) {
         bool clash = false;
         for (auto& e : module->enums) clash = clash || user_types.count(e->name) > 0;
         for (auto& s : module->structs) clash = clash || user_types.count(s->name) > 0;
+        for (auto& t : module->traits) clash = clash || user_types.count(t->name) > 0;
         if (clash) continue;
         auto& fns = module->functions;
         // Non-generic functions would be compiled into every program, so they are kept only when

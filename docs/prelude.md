@@ -7,6 +7,9 @@ same code as before.
 
 - `prelude.kuro`: `Result<T, E>` and its methods. See [error-handling.md](error-handling.md).
 - `arrays.kuro`: the array helpers below.
+- `ops.kuro`: the operator traits `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg`; implement one to
+  give your type `+`, `-`, `*`, `/`, `%` or unary `-`. `Int` and `Float` satisfy them with their
+  built-in operators.
 - `strings.kuro`: the string helpers below. They aren't generic, so a program includes one only
   when one of its files mentions its name.
 

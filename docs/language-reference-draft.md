@@ -213,6 +213,53 @@ Output:
 240 15 6 -1 -4 8
 ```
 
+### Operator overloading
+
+`+`, `-`, `*`, `/`, `%` and unary `-` on a struct, enum or type parameter call a method of the
+prelude traits `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg`: `a + b` is `a.add(b)`. Implementing
+the trait gives a type the operator and its compound assignment (`+=` works on a variable or
+field target). Both operands have the same type. `Int` and `Float` satisfy the traits through
+their built-in operators (they have no `add` method), so a generic function bounded by `T: Add`
+accepts numbers as well as your own types. Comparison and
+equality operators are not overloadable; `==` already compares structs field by field.
+
+```kuro
+struct Vec2 {
+    x: Float
+    y: Float
+}
+
+impl Add for Vec2 {
+    fn add(self, other: Vec2) -> Vec2 {
+        return Vec2 { x: self.x + other.x, y: self.y + other.y }
+    }
+}
+
+impl Neg for Vec2 {
+    fn neg(self) -> Vec2 {
+        return Vec2 { x: -self.x, y: -self.y }
+    }
+}
+
+fn sum<T: Add>(xs: [T], zero: T) -> T {
+    var total = zero
+    for x in xs {
+        total += x
+    }
+    return total
+}
+
+let v = sum([Vec2 { x: 1.0, y: 2.0 }, Vec2 { x: 0.5, y: 0.5 }], Vec2 { x: 0.0, y: 0.0 })
+let w = -v
+print("{v.x} {v.y} {w.x} {sum([1, 2, 3], 0)}")
+```
+
+Output:
+
+```text
+1.5 2.5 -1.5 6
+```
+
 Calls, method calls, field access and indexing can be chained. Logical operators short-circuit. The parser's `??` operator is right-associative. Postfix `?` propagates an `Err` or missing optional from a function that returns the corresponding result/optional type.
 
 ## 5. Primary expressions

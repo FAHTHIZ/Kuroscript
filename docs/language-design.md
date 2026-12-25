@@ -32,7 +32,7 @@ These are implemented features, not promises about a future version.
 - `null` is used for absence internally and is represented in the type system through optionals; it is not an unrestricted nullable pointer.
 - Local type inference, explicit annotations, generic functions/types/methods, built-in traits and user-defined traits are implemented. Generic definitions are checked against bounds and instantiated by monomorphization.
 - Pattern matching checks exhaustiveness and unreachable arms.
-- The language does **not** currently implement slices as a distinct type, sets, tuples, user-defined operator overloading, trait objects or associated types. Explicit type arguments at calls (`empty<Int>()`) are implemented.
+- The language does **not** currently implement slices as a distinct type, sets, trait objects or associated types. Explicit type arguments at calls (`empty<Int>()`) are implemented.
 
 ### Functions, modules and errors
 

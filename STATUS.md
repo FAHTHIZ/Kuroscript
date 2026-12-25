@@ -40,6 +40,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | Tuples: types `(Int, String)`, literals `(a, b)`, element access `t.0`, equality, destructuring in `let`/`var`/`for`, tuple patterns in `match` (counted by exhaustiveness), and prelude `enumerate`, `zip`, `entries` | `src/frontend/parser.cpp`, `src/sema/checker.cpp`, `src/backend/codegen.cpp`, `src/backend/cpp_emit.cpp`, `src/prelude/arrays.kuro` | `tests/conformance/tuples.kuro` (VM and native), front-end unit tests, `tests/test_docs.py` |
 | Struct patterns `Point { x: 0, y, .. }`: field patterns, shorthand bindings, `..` for the remaining fields (otherwise every field must be listed), nesting in variant/tuple patterns, `let`/`var`/`for` destructuring, exhaustiveness; the formatter keeps `, .. }` spaced | `src/frontend/parser.cpp`, `src/sema/checker.cpp`, `src/backend/`, `src/tools/format.cpp` | `tests/conformance/struct_patterns.kuro` (VM and native), front-end unit tests, `tests/test_docs.py` |
 | `if let` / `while let` with any pattern (`if let Ok(v) = parse(s)`, `while let Circle(r) = xs[i]`, struct, tuple, or- and range patterns, `else if let` chains); `if let name = optional` keeps unwrapping optionals. Mismatched variant patterns no longer cascade into "unknown name" errors | `src/frontend/parser.cpp`, `src/sema/checker.cpp`, `src/backend/codegen.cpp`, `src/backend/cpp_emit.cpp` | `tests/conformance/if_let_patterns.kuro` (VM and native), front-end unit tests |
+| Operator overloading: `+ - * / %`, unary `-` and the compound assignments on structs, enums and type parameters call the prelude traits `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg` (`src/prelude/ops.kuro`), which `Int` and `Float` satisfy with their built-in operators so `T: Add` accepts numbers. A user trait named like a prelude trait now leaves that prelude file out. Native functions get internal linkage, so unused prelude methods are dropped from binaries | `src/sema/checker.cpp`, `src/prelude/ops.kuro`, `src/driver/pipeline.cpp`, `src/backend/cpp_emit.cpp` | `tests/conformance/operator_overloading.kuro` (VM and native), front-end unit tests, `tests/test_docs.py` |
 
 ## In progress
 
@@ -47,7 +48,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 
 ## Planned (not implemented yet)
 
-Trait objects (`dyn`), supertraits, operator overloading, async/await, structured concurrency, FFI, reflection, package manager and registry,
+Trait objects (`dyn`), supertraits, async/await, structured concurrency, FFI, reflection, package manager and registry,
 debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 
 ## Known limitations

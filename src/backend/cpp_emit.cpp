@@ -375,7 +375,7 @@ private:
 
     std::string signature(int i) {
         const FnInfo& f = P.fns[static_cast<std::size_t>(i)];
-        std::string s = ctype(f.ret) + " " + fn_name(i) + "(";
+        std::string s = "static " + ctype(f.ret) + " " + fn_name(i) + "(";
         bool first = true;
         if (f.has_self) {
             s += f.self_mut ? ctype(f.self_type) + "& v0_self" : param_type(f.self_type) + " v0_self";
