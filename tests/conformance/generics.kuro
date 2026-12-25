@@ -263,3 +263,28 @@ fn main() {
     print(same(Box.new(1), Box.new(1)))
     print(same(Point { x: 1, y: 2 }, Point { x: 2, y: 1 }))
 }
+
+// Type arguments of generic unit variants come from the other payloads or the expected type.
+enum BTree<T> {
+    Leaf
+    Branch(BTree<T>, T, BTree<T>)
+}
+
+fn btree_insert(t: BTree<Int>, x: Int) -> BTree<Int> {
+    return match t {
+        BTree.Leaf => BTree.Branch(BTree.Leaf, x, BTree.Leaf),
+        BTree.Branch(l, v, r) => if x < v { BTree.Branch(btree_insert(l, x), v, r) } else { BTree.Branch(l, v, btree_insert(r, x)) },
+    }
+}
+
+fn btree_size<T>(t: BTree<T>) -> Int {
+    return match t {
+        BTree.Leaf => 0,
+        BTree.Branch(l, _, r) => btree_size(l) + 1 + btree_size(r),
+    }
+}
+
+var bt: BTree<Int> = BTree.Leaf
+for x in [5, 2, 8, 1] { bt = btree_insert(bt, x) }
+print(btree_size(bt))
+print(BTree.Branch(BTree.Leaf, "x", BTree.Leaf))

@@ -1,3 +1,5 @@
+4
+BTree.Branch(BTree.Leaf, "x", BTree.Leaf)
 3
 hi
 [1.5]

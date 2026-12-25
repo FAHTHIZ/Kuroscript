@@ -2129,6 +2129,17 @@ private:
 
     // ---- generic calls (see docs/generics.md)
     struct InferItem { Expr* e; TypeP pattern; std::string label; };
+    // `Name.Variant` where Name is a generic enum and Variant has no payload: its type arguments
+    // can only come from context.
+    bool generic_unit_variant(const Expr& x) {
+        if (x.kind != Expr::Kind::Field || !x.left || x.left->kind != Expr::Kind::Ident) return false;
+        if (ctx && lookup_in(ctx, x.left->text) >= 0) return false; // a local value, not a type
+        for (const auto& en : P.enums) {
+            if (!en.is_template || (en.base.empty() ? en.name : en.base) != x.left->text) continue;
+            for (const auto& v : en.variants) if (v.name == x.text && v.payload.empty()) return true;
+        }
+        return false;
+    }
     // Binds the type parameters in `all` that `s` leaves open from the arguments (non-closures
     // first, then the expected result type, then closures, whose parameter types may need the
     // earlier bindings), checks the bounds and every argument, and returns the result type.
@@ -2138,20 +2149,24 @@ private:
         for (TypeP p : all) if (!s.count(p->decl)) free.insert(p->decl);
         std::vector<TypeP> got(items.size(), nullptr);
         // Closures, null, and empty literals take their type from context, so they wait.
-        auto deferred = [](const Expr& x) {
+        // So do bare unit variants of generic enums (`Tree.Leaf`), which need an expected type.
+        auto deferred = [this](const Expr& x) {
             return x.kind == Expr::Kind::Lambda || x.kind == Expr::Kind::Null ||
-                   ((x.kind == Expr::Kind::Array || x.kind == Expr::Kind::Map) && x.args.empty());
+                   ((x.kind == Expr::Kind::Array || x.kind == Expr::Kind::Map) && x.args.empty()) ||
+                   generic_unit_variant(x);
         };
+        // The expected result type binds first: in `return Tree.Branch(Tree.Leaf, x, Tree.Leaf)`
+        // the function's return type says what T is before any argument is checked.
+        if (expected && !is_error(expected) && ret && expected->kind != TK::Void) {
+            TypeP exp = expected;
+            if (exp->kind == TK::Optional && ret->kind != TK::Optional) exp = exp->a;
+            unify(ret, exp, s, free);
+        }
         for (std::size_t i = 0; i < items.size(); ++i) {
             if (deferred(*items[i].e)) continue;
             TypeP want = mentions_unbound(items[i].pattern, free, s) ? nullptr : subst(items[i].pattern, s, sp);
             got[i] = expr(*items[i].e, want);
             unify(items[i].pattern, got[i], s, free);
-        }
-        if (expected && !is_error(expected) && ret && expected->kind != TK::Void) {
-            TypeP exp = expected;
-            if (exp->kind == TK::Optional && ret->kind != TK::Optional) exp = exp->a;
-            unify(ret, exp, s, free);
         }
         for (std::size_t i = 0; i < items.size(); ++i) {
             if (!deferred(*items[i].e)) continue;

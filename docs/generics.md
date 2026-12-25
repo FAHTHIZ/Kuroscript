@@ -231,6 +231,29 @@ monomorphic code and backend equivalence is unaffected. Values print with the ty
   keeps one source of truth for typing rules: the same checker code that types ordinary functions
   types instances, so instances cannot disagree with non-generic code.
 
+## Inference from context
+
+Type arguments are inferred from the call's arguments and, when the call has an expected type
+(a `return`, an annotated `let`, a parameter), from that type first. A bare unit variant of a
+generic enum such as `Tree.Leaf` carries no type information of its own, so the checker types it
+after the arguments that do:
+
+```kuro
+enum Tree<T> {
+    Leaf
+    Branch(Tree<T>, T, Tree<T>)
+}
+
+let t = Tree.Branch(Tree.Leaf, "x", Tree.Leaf)
+print(t)
+```
+
+Output:
+
+```text
+Tree.Branch(Tree.Leaf, "x", Tree.Leaf)
+```
+
 ## Explicit type arguments
 
 A call can name a generic function's own type parameters in angle brackets, in declaration

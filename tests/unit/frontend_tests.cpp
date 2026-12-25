@@ -152,6 +152,8 @@ print(twice(Sq { s: 2.0 }))
     {"? propagates a Result error", "enum Result<T, E> { Ok(T), Err(E) }\nfn f() -> Result<Int, String> { return Result.Ok(1) }\nfn g() -> Result<Int, String> { return Result.Ok(f()? + 1) }\nprint(g())\n", {}, true},
     {"? needs a matching error type", "enum Result<T, E> { Ok(T), Err(E) }\nfn f() -> Result<Int, String> { return Result.Ok(1) }\nfn g() -> Result<Int, Bool> { return Result.Ok(f()?) }\n",
      {"cannot propagate an error of type String"}, false},
+    {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
+    {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };
 
 } // namespace
