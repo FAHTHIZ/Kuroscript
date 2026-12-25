@@ -1,10 +1,10 @@
-# KuroScript compiler, runtime and toolchain architecture
+# Kuro compiler, runtime and toolchain architecture
 
 **Status:** describes the current `0.2.0-dev` implementation and separates it from the target architecture. A feature is current only when it is listed in [STATUS.md](../STATUS.md) and covered by the relevant tests.
 
-## What KuroScript is today
+## What Kuro is today
 
-KuroScript is an experimental, statically typed general-purpose language. Its compiler and first-party tools are written in C++17. One front end feeds two execution paths:
+Kuro is an experimental, statically typed general-purpose language. Its compiler and first-party tools are written in C++17. One front end feeds two execution paths:
 
 - **Bytecode:** compile to the versioned `.kbc` instruction format, structurally verify it, and execute it in the Kuro VM.
 - **Native:** lower the checked program to C++17, then invoke a system GCC- or Clang-compatible C++ compiler to produce an executable.
@@ -75,7 +75,7 @@ CMake currently builds the implementation as one static `kuro_core` library plus
 
 `compile_source` in `src/driver/pipeline.cpp` registers the root source, resolves `import "relative-file.kuro"` relative to the importing file, and loads the reachable import graph breadth-first. The language server can supply in-memory overlays that take precedence over disk files.
 
-The prelude sources are embedded into `kuro_core` at CMake build time. The pipeline parses them as ordinary KuroScript modules and appends them after user modules. The user's own conflicting type or value names take precedence according to the rules in [prelude.md](prelude.md).
+The prelude sources are embedded into `kuro_core` at CMake build time. The pipeline parses them as ordinary Kuro modules and appends them after user modules. The user's own conflicting type or value names take precedence according to the rules in [prelude.md](prelude.md).
 
 This is a file-import model, not a package manager. There is no package registry, dependency resolver, lockfile, or workspace graph yet.
 
@@ -101,7 +101,7 @@ Deserialization validates format structure and input sizes. The structural verif
 
 The native backend currently lowers the checked AST directly to C++17. The generated translation unit is compiled by `KURO_CXX`, then `c++`, `g++` or `clang++`. The shared native runtime headers are embedded into the `kuro` executable and written beside generated sources during a build.
 
-This approach gives KuroScript a working native executable path without committing to a heavyweight backend dependency. It also creates work that must be addressed before a mature systems-language release: generated C++ is not a stable ABI, C++ compiler diagnostics are not fully mapped back to source, and target behavior depends on the installed compiler and standard library.
+This approach gives Kuro a working native executable path without committing to a heavyweight backend dependency. It also creates work that must be addressed before a mature systems-language release: generated C++ is not a stable ABI, C++ compiler diagnostics are not fully mapped back to source, and target behavior depends on the installed compiler and standard library.
 
 ## Memory and error semantics
 
@@ -140,7 +140,7 @@ Do not add a second language runtime or a large list of syntax features before s
 7. **Editor/productivity layer.** Add workspace symbol/reference indexing, correct file watching/rename/delete handling, inlay hints, semantic tokens, test discovery, debug adapter and profiler.
 8. **Distribution and ecosystem.** Add a standard library, package registry, reproducible releases, security policy and target support matrix only when the preceding contracts are stable.
 
-LLVM ORC is one possible route for a future JIT, not a reason to couple the language front end to LLVM. Cranelift is another backend option. Neither should be selected by reputation alone; compare actual KuroScript workloads and integration cost first.
+LLVM ORC is one possible route for a future JIT, not a reason to couple the language front end to LLVM. Cranelift is another backend option. Neither should be selected by reputation alone; compare actual Kuro workloads and integration cost first.
 
 ## Design references
 

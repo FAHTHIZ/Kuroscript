@@ -1,6 +1,6 @@
 # The prelude
 
-Every program can use the prelude's declarations without an import. It's written in KuroScript
+Every program can use the prelude's declarations without an import. It's written in Kuro
 (`src/prelude/*.kuro`), embedded in `kuro`, and checked with every program. Generic declarations
 cost nothing unless a program uses them, so a program that ignores the prelude compiles to the
 same code as before.

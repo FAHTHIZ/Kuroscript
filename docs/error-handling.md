@@ -1,11 +1,11 @@
 # Error handling
 
 Status: **implemented** (both backends, conformance-tested). This is the design record for how
-KuroScript programs report and handle failure.
+Kuro programs report and handle failure.
 
 ## Summary
 
-KuroScript has two kinds of failure and keeps them apart:
+Kuro has two kinds of failure and keeps them apart:
 
 1. **Bugs** (an index out of range, Int overflow, `unwrap()` on an error, an explicit `panic`)
    stop the program with a stack trace. They are not caught or recovered from.
@@ -57,10 +57,10 @@ failed: empty input
 
 ## `Result<T, E>`
 
-`Result` is a generic enum declared in the **prelude**, a KuroScript source file
+`Result` is a generic enum declared in the **prelude**, a Kuro source file
 (`src/prelude/prelude.kuro`) that is built into the compiler and checked together with every
-program. Because it is ordinary KuroScript, it has no special cases in either backend. Like every
-generic in KuroScript it is monomorphized (see [generics.md](generics.md)), so a program that
+program. Because it is ordinary Kuro, it has no special cases in either backend. Like every
+generic in Kuro it is monomorphized (see [generics.md](generics.md)), so a program that
 never uses `Result` pays nothing for it.
 
 ```text
@@ -230,14 +230,14 @@ To loop while a `Result` is `Ok`, turn it into an optional with `.ok()`: `while 
   at shorter syntax (the `try` built-in) were withdrawn after long debate
   ([Go blog](https://go.dev/blog/error-syntax);
   [proposal 32437](https://go.googlesource.com/proposal/+/a529243e622b84ca416a3e9da57f2ea6d7d8dd2c/design/32437-try-builtin.md)).
-  In KuroScript the value cannot be used without unwrapping the `Result`, so ignoring an error
+  In Kuro the value cannot be used without unwrapping the `Result`, so ignoring an error
   is visible in the code.
 - **Avoided from exceptions:** unchecked exceptions make every call a possible hidden exit, and
   unwinding has a real cost. Swift's documentation states plainly that its error handling
   "doesn't involve unwinding the call stack"
   ([Swift book](https://docs.swift.org/latest/documentation/the-swift-programming-language/errorhandling/)).
 - **Deliberately simpler than Rust (for now):** Rust's `?` calls `From::from` on the error, which
-  is convenient but hides a conversion. KuroScript requires the error types to match and asks you
+  is convenient but hides a conversion. Kuro requires the error types to match and asks you
   to convert explicitly with `map_err(...)?`. Implicit conversion can be added later, through a
   conversion trait, without breaking programs. Taking it away later would break them.
 

@@ -1496,7 +1496,7 @@ private:
     }
 
     void bool_condition_error(Expr& e, TypeP got) {
-        std::string help = "KuroScript has no implicit truthiness";
+        std::string help = "Kuro has no implicit truthiness";
         if (got->kind == TK::Int || got->kind == TK::Float) help += "; compare explicitly, for example: x != 0";
         else if (got->kind == TK::Optional) help += "; use 'if let value = ...' or compare with null";
         else if (got->kind == TK::String || got->kind == TK::Array) help += "; check the length, for example: len(x) > 0";
@@ -3111,7 +3111,7 @@ private:
     }
 
     // Pattern usefulness (Maranget, "Warnings for pattern matching", JFP 2007), specialised to
-    // KuroScript's constructors: enum variants, Bool, null, and literal Int/String values.
+    // Kuro's constructors: enum variants, Bool, null, and literal Int/String values.
     struct Ctor { int kind = 0; std::int64_t i = 0; std::string s; }; // 0 variant(i), 1 bool(i), 2 null, 3 int, 4 string
     using Row = std::vector<const Pattern*>;
 

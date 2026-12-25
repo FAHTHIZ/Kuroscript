@@ -147,7 +147,7 @@ std::vector<std::uint8_t> serialize(const Module& m) {
 bool deserialize(const std::vector<std::uint8_t>& data, Module& m, std::string& error) {
     m = Module{};
     Reader r(data);
-    if (data.size() < 8 || std::memcmp(data.data(), "KURO", 4) != 0) { error = "not a KuroScript bytecode file (bad magic)"; return false; }
+    if (data.size() < 8 || std::memcmp(data.data(), "KURO", 4) != 0) { error = "not a Kuro bytecode file (bad magic)"; return false; }
     r.pos = 4;
     const std::uint32_t version = r.u32();
     if (version < kMinVersion || version > kVersion) {
@@ -420,7 +420,7 @@ bool verify(Module& m, std::string& error) {
 
 // ---------------------------------------------------------------- disassembly
 void disassemble(const Module& m, std::ostream& out) {
-    out << "; KuroScript bytecode v" << kVersion << "\n";
+    out << "; Kuro bytecode v" << kVersion << "\n";
     out << "; " << m.functions.size() << " functions, " << m.constants.size() << " constants, " << m.types.size() << " types\n";
     for (std::size_t i = 0; i < m.constants.size(); ++i) {
         const Constant& c = m.constants[i];

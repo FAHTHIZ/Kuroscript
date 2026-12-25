@@ -1,6 +1,6 @@
 # Benchmarks
 
-Small, real workloads implemented the same way in KuroScript, Python, JavaScript (Node.js)
+Small, real workloads implemented the same way in Kuro, Python, JavaScript (Node.js)
 and C. `run.py` checks that every implementation prints the same answer before it reports a
 time, so a number is only published for programs that computed the same result.
 
@@ -24,11 +24,11 @@ python3 benchmarks/run.py build/kuro --runs 5
 Recorded on 2026-12-17. Median of 5 runs, wall-clock seconds, including process start-up
 (and, for `kuro run`, parsing, type checking and bytecode generation). Lower is better.
 
-Machine: Intel Xeon @ 2.90 GHz (2 cores, cloud VM), Linux 6.1. KuroScript 0.2.0-dev
+Machine: Intel Xeon @ 2.90 GHz (2 cores, cloud VM), Linux 6.1. Kuro 0.2.0-dev
 (Release build, GCC 15.2), native code built by `kuro build` (GCC 15.2, `-O2`),
 Python 3.14.8, Node.js 20.20.2, C compiled with GCC 15.2 `-O2`.
 
-| Benchmark | KuroScript VM | KuroScript native | Python | Node.js | C -O2 |
+| Benchmark | Kuro VM | Kuro native | Python | Node.js | C -O2 |
 |---|---:|---:|---:|---:|---:|
 | fib | 0.139 | 0.010 | 0.094 | 0.080 | 0.002 |
 | sieve | 1.693 | 0.093 | 1.339 | 0.178 | 0.020 |
@@ -55,12 +55,12 @@ measure the hash map rather than the language.
 
 ## What the numbers say (and do not say)
 
-- Native KuroScript matches C on Float-heavy code (`mandel`) and is faster than Node.js on
+- Native Kuro matches C on Float-heavy code (`mandel`) and is faster than Node.js on
   all five programs here. It is slower than C where safety checks sit on the hot path:
   every Int operation is overflow-checked, every array access is bounds-checked, and every
   call maintains a shadow frame for stack traces (`fib`: 5× C, `sieve`: 4.5× C).
 - `sort` native beats this C version because `qsort` calls its comparator through a
-  function pointer while KuroScript's sort is a typed `std::stable_sort`. This is a
+  function pointer while Kuro's sort is a typed `std::stable_sort`. This is a
   library difference, not a language one.
 - The bytecode VM is still **slower than CPython 3.14** on call-heavy (`fib`, about 1.5×)
   and array-store-heavy (`sieve`, about 1.25×) code, and faster on `mandel`, `sort` and

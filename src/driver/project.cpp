@@ -169,7 +169,7 @@ bool create_project(const std::string& dir, std::string& error) {
            write(root / ".gitignore", "/target/\n*.kbc\n") &&
            write(root / "README.md",
                  "# " + name + "\n\n"
-                 "A KuroScript project.\n\n"
+                 "A Kuro project.\n\n"
                  "```sh\n"
                  "kuro run        # run src/main.kuro on the VM\n"
                  "kuro test       # run the test blocks\n"

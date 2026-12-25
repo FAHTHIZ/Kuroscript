@@ -1,4 +1,4 @@
-// The KuroScript prelude: declarations every program can use without an import.
+// The Kuro prelude: declarations every program can use without an import.
 // It is compiled together with the program; generic declarations here cost nothing
 // unless a program instantiates them.
 

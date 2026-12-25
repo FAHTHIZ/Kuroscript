@@ -1,4 +1,4 @@
-// KuroScript bytecode (format version 3): a typed, stack-based instruction set.
+// Kuro bytecode (format version 3): a typed, stack-based instruction set.
 //
 // Every instruction has up to three 32-bit operands. Locals live in per-frame slots; the
 // operand stack holds temporaries. Mutation of nested storage (a.b[i].c = v, xs.push(1))

@@ -1,4 +1,4 @@
-// KuroScript runtime core shared verbatim by the bytecode VM and generated native code.
+// Kuro runtime core shared verbatim by the bytecode VM and generated native code.
 // Keep this header self-contained (standard library only): it is embedded into every
 // native build so both backends share one definition of arithmetic and formatting.
 #pragma once

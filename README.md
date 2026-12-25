@@ -1,17 +1,14 @@
-# KuroScript
+# Kuro
 
-An experimental, statically typed, general-purpose programming language with a bytecode VM
-for fast iteration and a native backend that produces real executables.
+**Write it like a script. Ship it like C.**
 
-> Status: `0.2.0-dev`. The core language, both backends and the first tools work and are
-> tested in CI, but KuroScript is **not production-ready**: there is no
-> package manager and there are no standard library modules yet. [STATUS.md](STATUS.md) is the honest,
-> itemised record of what is done, in progress and planned.
-
-## A short tour
+Kuro is a statically typed, general-purpose programming language. The same program runs
+instantly on a verified bytecode VM while you iterate, and compiles to a native executable
+when you ship. No garbage collector, no borrow checker, no `null`, no exceptions, no
+implicit conversions: just values, types and a compiler that tells you what is wrong
+before the program runs.
 
 ```kuro
-// Structs, enums with payloads, exhaustive match, optionals, closures.
 struct Point { x: Int, y: Int }
 
 enum Shape {
@@ -39,7 +36,7 @@ let big = shapes.map(fn(s: Shape) -> Int { return area(s) }).filter(fn(a: Int) -
 print(big)
 ```
 
-Output (identical on the VM and as a native executable):
+Output:
 
 ```text
 total area: 24
@@ -47,88 +44,149 @@ grace: 0
 [12, 12]
 ```
 
-What the checker guarantees for this program: every `match` is exhaustive, `ages["grace"]`
-has type `Int?` and cannot be used as an `Int` without `??` or `if let`, `let` bindings
-cannot be reassigned, and there is no implicit truthiness or Int/Float mixing. At run time,
-Int arithmetic is overflow-checked and array indexing is bounds-checked; failures print a
-stack trace and exit with status 1.
+The output is identical on the VM (`kuro run`) and as a native binary (`kuro build`); CI
+checks that for every conformance program, including stderr and exit codes.
 
-## What exists now
+## Why Kuro
 
-- **Language:** `let`/`var`, Int/Float/Bool/String, arrays, sorted maps, structs, enums with
-  payloads, `impl` methods (including `var self` mutating methods), `match` with exhaustiveness
-  checking, optionals (`T?`, `??`, `if let`, `while let`), closures, `const` with compile-time evaluation,
-  string interpolation, `test` blocks, relative `import "file.kuro"`.
-  Generics with trait bounds (`fn largest<T: Ord>(xs: [T]) -> T?`), user traits and
-  conditional `impl ... where T: Bound`, compiled by monomorphization
-  (see [docs/generics.md](docs/generics.md)). Values have copy-on-write
-  value semantics; there is no garbage collector and no borrow checker: functions change a
-  caller's value through `var` parameters (`fn grow(var xs: [Int])`, called as `grow(&xs)`),
-  checked for exclusive access at compile time (see [docs/memory-model.md](docs/memory-model.md)).
-  Errors are values: a built-in `Result<T, E>` plus a postfix `?` that propagates an `Err` (or a
-  missing optional) to the caller, with no exceptions or unwinding
-  (see [docs/error-handling.md](docs/error-handling.md)).
-  Array helpers such as `fold`, `any`, `find`, `max_of`, `unique` and `chunks`, and string helpers
-  (`pad_left`, `lines`, `words`, `is_blank`) come with every
-  program, and your own function with the same name wins (see [docs/prelude.md](docs/prelude.md)).
-- **Compiler:** lexer, recovering parser, type checker with local inference and lints, a
-  verified bytecode format, and a native backend that emits C++17 and calls the system C++
-  compiler (the approach Nim uses).
-- **Tools:** `kuro new` (project scaffolding with `kuro.toml`), `kuro doc` (Markdown or HTML API
-  docs from `///` comments), `kuro repl` (interactive loop on the VM), `kuro doctor` (toolchain and
-  project health check), `kuro run`, `check`, `test`, `compile`, `build`, `emit-cpp`, `fmt`, `disasm`,
-  and `kuro lsp`, a language server whose completion, hover and rename come from the type checker
-  (see [docs/editors.md](docs/editors.md) and [docs/tools.md](docs/tools.md)).
-- **Testing:** front-end unit tests, CLI integration tests, a conformance suite that runs every
-  program on both backends and compares output, stderr and exit code, an ASan/UBSan CI job,
-  and a test that type-checks every `kuro` code block in this repository's Markdown files
-  (and compares the output where one is shown).
+| | |
+|---|---|
+| **Safe by default** | Exhaustive `match`, optionals instead of `null`, `let` is immutable, no implicit truthiness or Int/Float mixing. Int arithmetic is overflow-checked and indexing is bounds-checked, with a stack trace on failure. |
+| **Fast when it counts** | Native code is within reach of C on numeric work and beat Node.js on all five [benchmarks](benchmarks/README.md). |
+| **Simple memory model** | Mutable value semantics: copy-on-write values, deterministic reference counting, no cycles, no GC pauses, no lifetimes. Functions mutate a caller's value only through explicit `var` parameters (`grow(&xs)`), checked for exclusive access at compile time. |
+| **Errors are values** | A built-in `Result<T, E>` and a postfix `?` that propagates failure. No exceptions, no unwinding, no hidden control flow. |
+| **Real generics** | Generic functions and types with trait bounds, user traits, conditional `impl ... where T: Bound`, compiled by monomorphization. |
+| **One tool** | `kuro` runs, tests, builds, formats, documents, checks your toolchain and serves the language server. |
 
-Not implemented yet (planned, see [docs/roadmap.md](docs/roadmap.md)): trait objects,
-automatic error conversion, async and structured concurrency, FFI, reflection, a package manager,
-a debugger, a WebAssembly backend and self-hosting.
+## A closer look
 
-## Build
+```kuro
+trait Describe {
+    fn describe(self) -> String
+}
 
-Requirements: a C++17 compiler, CMake 3.16+, and Python 3 for the tests. `kuro build`
-additionally needs a GCC- or Clang-compatible C++ compiler on `PATH` (or set `KURO_CXX`).
+struct Account { owner: String, balance: Int }
+
+impl Describe for Account {
+    fn describe(self) -> String { return "{self.owner}: {self.balance}" }
+}
+
+fn withdraw(var acc: Account, amount: Int) -> Result<Int, String> {
+    if amount > acc.balance { return Err("insufficient funds") }
+    acc.balance -= amount
+    return Ok(acc.balance)
+}
+
+fn pay_twice(var acc: Account, amount: Int) -> Result<Int, String> {
+    let _ = withdraw(&acc, amount)?
+    return withdraw(&acc, amount)
+}
+
+var acc = Account { owner: "ada", balance: 100 }
+print(pay_twice(&acc, 30).unwrap_or(-1))
+print(pay_twice(&acc, 30).unwrap_or(-1))
+print(acc.describe())
+
+test "withdraw refuses overdrafts" {
+    var a = Account { owner: "x", balance: 5 }
+    assert(withdraw(&a, 10).is_err())
+}
+```
+
+Output:
+
+```text
+40
+-1
+ada: 10
+```
+
+## Get started
+
+Requirements: a C++17 compiler, CMake 3.16+, Python 3 (for the tests). `kuro build` also needs
+a GCC- or Clang-compatible C++ compiler on `PATH` (or set `KURO_CXX`).
 
 ```sh
+git clone https://github.com/FenXtD/kuro.git && cd kuro
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-## Use
+Create and run a project:
 
 ```sh
-build/kuro new hello && cd hello           # kuro.toml, src/main.kuro with a test
-kuro run && kuro test && kuro build        # with build/ on PATH; in a project the file is optional
+build/kuro new hello && cd hello   # kuro.toml + src/main.kuro with a test
+kuro run                           # run on the VM (with build/ on PATH)
+kuro test                          # run `test "..." { }` blocks
+kuro build                         # native executable in target/
 ```
 
-```sh
-build/kuro run examples/tour.kuro          # compile to bytecode and run on the VM
-build/kuro check examples/tour.kuro        # type check only
-build/kuro build examples/tour.kuro -o tour && ./tour   # native executable
-build/kuro test file.kuro                  # run `test "name" { ... }` blocks
-build/kuro fmt --check .                   # report files that need formatting
-build/kuro repl                            # interactive session; :help lists commands
-build/kuro doctor                          # check the C++ compiler, both backends and the project
-build/kuro doc examples/tour.kuro --html   # HTML API docs with an index page in doc/
-build/kuro compile examples/tour.kuro -o tour.kbc && build/kuro run tour.kbc
-```
+## The `kuro` command
+
+| Command | What it does |
+|---|---|
+| `kuro run file.kuro` | Type-check, compile to bytecode, run on the VM |
+| `kuro build file.kuro -o app` | Compile to a native executable |
+| `kuro check file.kuro` | Type-check only |
+| `kuro test file.kuro` | Run `test` blocks |
+| `kuro fmt [--check] .` | Format source files |
+| `kuro doc file.kuro [--html]` | API docs from `///` comments |
+| `kuro repl` | Interactive session (`:help` for commands) |
+| `kuro lsp` | Language server: diagnostics, hover, completion, rename, quick fixes |
+| `kuro doctor` | Check the C++ compiler, both backends and the project |
+| `kuro new <dir>` | Scaffold a project |
+| `kuro compile` / `disasm` / `emit-cpp` | Write `.kbc` bytecode, disassemble it, or show generated C++ |
+
+Editor setup: [docs/editors.md](docs/editors.md). All tools: [docs/tools.md](docs/tools.md).
 
 ## Performance
 
-Measured numbers (not estimates) against Python, Node.js and C are in
-[benchmarks/README.md](benchmarks/README.md). In short: native KuroScript is close to C on
-Float-heavy code and faster than Node.js on the five programs there; the bytecode VM is in
-CPython's range, faster on some programs and slower on call-heavy ones.
+Median wall-clock seconds, including start-up ([full results and method](benchmarks/README.md)):
+
+| Benchmark | Kuro native | C -O2 | Node.js | Python | Kuro VM |
+|---|---:|---:|---:|---:|---:|
+| fib | 0.010 | 0.002 | 0.080 | 0.094 | 0.139 |
+| sieve | 0.093 | 0.020 | 0.178 | 1.339 | 1.693 |
+| mandel | 0.028 | 0.029 | 0.104 | 1.913 | 0.910 |
+| sort | 0.097 | 0.142 | 0.445 | 0.685 | 0.191 |
+| wordfreq | 0.076 | n/a | 0.096 | 0.406 | 0.192 |
+
+Five micro-benchmarks on one machine are not a general claim; they are reproducible with
+`python3 benchmarks/run.py build/kuro`.
+
+## How it works
+
+```text
+source ─▶ lexer ─▶ parser ─▶ type checker ─▶ monomorphizer ─┬─▶ bytecode ─▶ verifier ─▶ VM
+                                                             └─▶ C++17 ─▶ system compiler ─▶ executable
+```
+
+One front end, two backends that must agree byte for byte. The bytecode format is verified
+before it runs (operand ranges, jump targets, stack heights, call arity), so a corrupted or
+hostile `.kbc` file is rejected instead of executed. Details: [docs/architecture.md](docs/architecture.md).
+
+## Status
+
+Kuro is `0.2.0-dev`: the core language, both backends and the tools work and are tested on
+Linux, macOS and Windows in CI, with an AddressSanitizer/UBSan job and a fuzz-smoke suite.
+It is not yet stable: syntax may change, and there is no package manager or standard library
+beyond the built-in prelude yet. [STATUS.md](STATUS.md) lists exactly what is done and
+tested; [docs/roadmap.md](docs/roadmap.md) lists what comes next (trait objects, a boxed
+type for recursive data, `Result`-returning I/O, a standard library, packages, concurrency,
+WebAssembly).
+
+A feature is listed as done only when it is implemented, tested on both backends and
+documented.
 
 ## Documentation
 
-[Language reference (draft)](docs/language-reference-draft.md) · [Language design](docs/language-design.md) · [Architecture](docs/architecture.md) · [Error handling](docs/error-handling.md) · [Built-ins](docs/builtins.md) ·
-[Research notes](docs/research-notes.md) · [Roadmap](docs/roadmap.md) · [Status](STATUS.md)
-
-Feature claims must be backed by implementation, tests and documentation. A large feature
-list without conformance tests is not evidence of maturity.
+- [Language reference (draft)](docs/language-reference-draft.md)
+- [Language design](docs/language-design.md) and [research notes](docs/research-notes.md)
+- [Generics and traits](docs/generics.md)
+- [Memory model](docs/memory-model.md)
+- [Error handling](docs/error-handling.md)
+- [Built-ins](docs/builtins.md) and [prelude](docs/prelude.md)
+- [Architecture](docs/architecture.md)
+- [Tools](docs/tools.md) and [editors](docs/editors.md)
+- [Roadmap](docs/roadmap.md) and [status](STATUS.md)

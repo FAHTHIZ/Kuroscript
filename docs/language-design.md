@@ -1,10 +1,10 @@
-# KuroScript language design: implemented baseline and open decisions
+# Kuro language design: implemented baseline and open decisions
 
 **Status:** design proposal, not a frozen language specification. This document separates semantics already implemented in `0.2.0-dev` from candidate future capabilities. The current implementation record is [STATUS.md](../STATUS.md); the current architecture and pipeline are described in [architecture.md](architecture.md).
 
 ## Product goal
 
-KuroScript aims to grow from small scripts to serious applications, systems software and game projects. The goal is one coherent core language, a capable standard library, dependable tooling and libraries for different domains—not a claim that syntax alone can replace every framework or engine.
+Kuro aims to grow from small scripts to serious applications, systems software and game projects. The goal is one coherent core language, a capable standard library, dependable tooling and libraries for different domains—not a claim that syntax alone can replace every framework or engine.
 
 The language should be approachable for application code while retaining a credible path to native code, platform APIs and predictable real-time workloads. That second goal must be earned through runtime, ABI, allocator, FFI and profiling work; the current native backend is an early C++17 emitter, not yet a mature systems toolchain.
 
@@ -68,7 +68,7 @@ No language-level async/task/channel system exists yet. Before adding syntax, de
 - atomic operations, memory ordering and the runtime scheduler;
 - deterministic shutdown and cleanup of child tasks.
 
-Swift's actor isolation and sendability are useful references, but should be evaluated against KuroScript's copy-on-write values and non-atomic reference counts. A first implementation should prefer message passing and explicit task ownership over unrestricted shared mutable state.
+Swift's actor isolation and sendability are useful references, but should be evaluated against Kuro's copy-on-write values and non-atomic reference counts. A first implementation should prefer message passing and explicit task ownership over unrestricted shared mutable state.
 
 ## Compile-time programming
 
@@ -107,18 +107,18 @@ The language server currently offers diagnostics, hover, definition, references,
 
 ## Game and real-time development
 
-KuroScript should make game development practical, not claim to replace an engine. Priorities include predictable allocation, arenas, SIMD, data-oriented layouts, job scheduling, FFI for graphics/audio/windowing/physics APIs, hot-reload-friendly module boundaries, debug symbols, deterministic builds and maintained domain libraries.
+Kuro should make game development practical, not claim to replace an engine. Priorities include predictable allocation, arenas, SIMD, data-oriented layouts, job scheduling, FFI for graphics/audio/windowing/physics APIs, hot-reload-friendly module boundaries, debug symbols, deterministic builds and maintained domain libraries.
 
 Rendering, physics, editors and asset tools should remain libraries or companion tools rather than being hardwired into the language syntax. Before making real-time claims, measure allocation behavior, worst-case latency, frame-time variance, startup, binary size and native code quality on representative game workloads.
 
 ## Candidate directions from other languages
 
 - **Go:** compact grammar, straightforward packages and predictable command-line workflows. Its current specification is a useful example of a language specified in EBNF.
-- **Rust/Cargo:** clear dependency identity, shared workspace lockfiles and deterministic dependency resolution. KuroScript should borrow the reproducibility properties, not reproduce every Rust type-system feature.
-- **Swift:** value semantics, protocol-oriented generics, structured concurrency, actor isolation and sendability. Its concurrency safeguards are particularly relevant before KuroScript adds tasks.
-- **Zig:** explicit allocator interfaces and compile-time programming for systems code. KuroScript should make allocation control available without forcing every beginner to manually manage it.
-- **LLVM ORC / Cranelift:** backend infrastructure and executable code generation. Both are candidates to benchmark after KuroScript has a typed IR contract; neither should become the language's public semantic model.
-- **LSP:** a single standardized editor protocol lets one compiler-backed semantic service support many editors. KuroScript should continue expanding its LSP implementation instead of building editor-specific parsers.
+- **Rust/Cargo:** clear dependency identity, shared workspace lockfiles and deterministic dependency resolution. Kuro should borrow the reproducibility properties, not reproduce every Rust type-system feature.
+- **Swift:** value semantics, protocol-oriented generics, structured concurrency, actor isolation and sendability. Its concurrency safeguards are particularly relevant before Kuro adds tasks.
+- **Zig:** explicit allocator interfaces and compile-time programming for systems code. Kuro should make allocation control available without forcing every beginner to manually manage it.
+- **LLVM ORC / Cranelift:** backend infrastructure and executable code generation. Both are candidates to benchmark after Kuro has a typed IR contract; neither should become the language's public semantic model.
+- **LSP:** a single standardized editor protocol lets one compiler-backed semantic service support many editors. Kuro should continue expanding its LSP implementation instead of building editor-specific parsers.
 
 See [research-notes.md](research-notes.md) for references and detailed trade-offs.
 

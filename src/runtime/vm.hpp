@@ -1,4 +1,4 @@
-// The KuroScript bytecode virtual machine.
+// The Kuro bytecode virtual machine.
 #pragma once
 
 #include "backend/bytecode.hpp"

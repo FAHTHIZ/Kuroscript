@@ -97,7 +97,7 @@ int build_native(Compilation& c, const NativeOptions& o) {
     const int rc = std::system(cmd.c_str());
     if (rc != 0) {
         std::cerr << "error: the C++ compiler failed (command: " << cmd << ")\n"
-                     "note: this is a bug in the KuroScript native backend; the generated code is kept in "
+                     "note: this is a bug in the Kuro native backend; the generated code is kept in "
                   << dir.string() << "\n";
         return 1;
     }

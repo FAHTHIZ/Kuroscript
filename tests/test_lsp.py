@@ -119,7 +119,7 @@ def main() -> int:
                     "signatureHelpProvider", "documentSymbolProvider", "documentFormattingProvider", "codeActionProvider"]:
             require(cap in caps, f"missing capability {cap}")
         c.notify("initialized", {})
-        c.notify("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "kuroscript", "version": 1, "text": MAIN}})
+        c.notify("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "kuro", "version": 1, "text": MAIN}})
 
         # diagnostics: the assignment to a `let` is an error, `unused` a lint warning
         diags = c.diagnostics(uri)
@@ -129,7 +129,7 @@ def main() -> int:
 
         # Keep the imported source open as well: changes to it must invalidate the importer's
         # semantic snapshot, not just diagnostics for the changed file.
-        c.notify("textDocument/didOpen", {"textDocument": {"uri": util_uri, "languageId": "kuroscript", "version": 1, "text": UTIL}})
+        c.notify("textDocument/didOpen", {"textDocument": {"uri": util_uri, "languageId": "kuro", "version": 1, "text": UTIL}})
         c.diagnostics(uri)  # dependency open also republishes its importer
         c.diagnostics(util_uri)
 

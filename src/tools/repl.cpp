@@ -220,7 +220,7 @@ int repl_open_depth(const std::string& text) {
 
 int run_repl(std::istream& in, const ReplOptions& options) {
     if (options.interactive)
-        std::cout << "KuroScript " << options.version << " REPL. Type :help for commands, :quit to leave.\n";
+        std::cout << "Kuro " << options.version << " REPL. Type :help for commands, :quit to leave.\n";
     Repl repl;
     int exit_code = -1;
     std::string entry, line;

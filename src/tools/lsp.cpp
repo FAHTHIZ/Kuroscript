@@ -583,7 +583,7 @@ private:
         const std::string before = line.substr(0, static_cast<std::size_t>(std::max(0, at.col - 1)));
         const std::size_t imp = before.find("import \"");
         if (imp != std::string::npos && std::count(before.begin() + static_cast<long>(imp), before.end(), '"') == 1) {
-            for (auto& f : sibling_files(doc)) items.push(item(f, 17, "KuroScript file"));
+            for (auto& f : sibling_files(doc)) items.push(item(f, 17, "Kuro file"));
             return items;
         }
 

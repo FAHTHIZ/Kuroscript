@@ -8,7 +8,7 @@ native), front-end unit tests and `tests/test_cli.py`. Everything under
 
 ## The model: mutable value semantics
 
-Every KuroScript type is a value type. Assigning a value or passing it to a function behaves as
+Every Kuro type is a value type. Assigning a value or passing it to a function behaves as
 if it were copied, and changing one variable never changes another:
 
 ```kuro
@@ -116,7 +116,7 @@ conformance suite checks.
 
 A mutable access must be exclusive for the whole call, the rule Swift calls the law of
 exclusivity ([Swift ownership manifesto](https://github.com/swiftlang/swift/blob/main/docs/OwnershipManifesto.md);
-[Swift 5 exclusivity enforcement](https://www.swift.org/blog/swift-5-exclusivity/)). KuroScript
+[Swift 5 exclusivity enforcement](https://www.swift.org/blog/swift-5-exclusivity/)). Kuro
 enforces it entirely at compile time:
 
 - `&` arguments in one call, and a `var self` receiver, must not overlap. Two places overlap

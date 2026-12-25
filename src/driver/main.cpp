@@ -40,7 +40,7 @@ using namespace kuro;
 constexpr int kUsage = 2;
 
 void usage(std::ostream& out) {
-    out << "KuroScript " KURO_VERSION "\n\n"
+    out << "Kuro " KURO_VERSION "\n\n"
            "Usage:\n"
            "  kuro run <file.kuro|file.kbc> [args...]   Compile and run on the bytecode VM\n"
            "  kuro check <file.kuro>                     Type check and report diagnostics\n"
@@ -93,7 +93,7 @@ bool load_module(const std::string& path, bc::Module& m, bool warnings = true) {
     if (looks_like_bytecode(data) || (path.size() > 4 && path.substr(path.size() - 4) == ".kbc")) {
         std::string error;
         const std::vector<std::uint8_t> bytes(data.begin(), data.end());
-        if (!looks_like_bytecode(data)) { std::cerr << "error: '" << path << "' is not a KuroScript bytecode file (bad magic)\n"; return false; }
+        if (!looks_like_bytecode(data)) { std::cerr << "error: '" << path << "' is not a Kuro bytecode file (bad magic)\n"; return false; }
         if (!bc::deserialize(bytes, m, error) || !bc::verify(m, error)) {
             std::cerr << "error: " << path << ": " << error << "\n";
             return false;
@@ -436,7 +436,7 @@ int main(int argc, char** argv) {
         }
         if (cmd == "build") return cmd_build(args);
         if (cmd == "emit-cpp") return cmd_emit_cpp(args);
-        if (cmd == "version" || cmd == "--version" || cmd == "-V") { std::cout << "KuroScript " KURO_VERSION "\n"; return 0; }
+        if (cmd == "version" || cmd == "--version" || cmd == "-V") { std::cout << "Kuro " KURO_VERSION "\n"; return 0; }
         if (cmd == "help" || cmd == "--help" || cmd == "-h") { usage(std::cout); return 0; }
     } catch (const std::bad_alloc&) {
         std::cerr << "fatal error: out of memory\n";

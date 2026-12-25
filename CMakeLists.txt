@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(KuroScript VERSION 0.2.0 LANGUAGES CXX)
+project(Kuro VERSION 0.2.0 LANGUAGES CXX)
 
 option(KURO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(KURO_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -92,7 +92,7 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(
-            NAME kuroscript_integration
+            NAME kuro_integration
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py $<TARGET_FILE:kuro>
         )
         add_test(

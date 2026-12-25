@@ -40,14 +40,14 @@ def main():
     runs = int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 5
     tmp = tempfile.mkdtemp(prefix="kuro-bench-")
     cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
-    columns = ["KuroScript VM", "KuroScript native", "Python", "Node.js", "C -O2"]
+    columns = ["Kuro VM", "Kuro native", "Python", "Node.js", "C -O2"]
     rows = []
     try:
         for b in BENCHES:
-            impls = {"KuroScript VM": [kuro, "run", f"{b}.kuro"]}
+            impls = {"Kuro VM": [kuro, "run", f"{b}.kuro"]}
             exe = os.path.join(tmp, b)
             subprocess.run([kuro, "build", f"{b}.kuro", "-o", exe], cwd=HERE, check=True, capture_output=True)
-            impls["KuroScript native"] = [exe]
+            impls["Kuro native"] = [exe]
             if shutil.which("python3") and os.path.exists(os.path.join(HERE, f"{b}.py")):
                 impls["Python"] = ["python3", f"{b}.py"]
             if shutil.which("node") and os.path.exists(os.path.join(HERE, f"{b}.js")):

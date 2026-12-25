@@ -1,4 +1,4 @@
-# KuroScript development roadmap
+# Kuro development roadmap
 
 A stage is complete only when implementation, tests, documentation, and CI agree.
 

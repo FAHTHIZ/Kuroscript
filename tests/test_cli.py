@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Black-box tests for the KuroScript command-line tool."""
+"""Black-box tests for the Kuro command-line tool."""
 from __future__ import annotations
 
 import os
@@ -41,7 +41,7 @@ def main() -> int:
     require(hello.returncode == 0, f"hello program failed: {hello.stderr}")
     require(
         hello.stdout.splitlines() == [
-            "Hello from KuroScript!",
+            "Hello from Kuro!",
             "36",
             "The condition is true.",
             "0",
@@ -75,7 +75,7 @@ def main() -> int:
         corrupted.write_bytes(b"not-a-kuro-bytecode-file")
         rejected = run("run", str(corrupted))
         require(
-            rejected.returncode != 0 and "not a KuroScript bytecode file" in rejected.stderr,
+            rejected.returncode != 0 and "not a Kuro bytecode file" in rejected.stderr,
             "malformed bytecode was not rejected",
         )
 
@@ -311,8 +311,8 @@ def main() -> int:
                     f"expected diagnostic {message!r}, got: {result.stderr}")
 
     version = run("version")
-    require(version.returncode == 0 and "KuroScript" in version.stdout, "version command failed")
-    print("All KuroScript integration tests passed.")
+    require(version.returncode == 0 and "Kuro" in version.stdout, "version command failed")
+    print("All Kuro integration tests passed.")
     return 0
 
 

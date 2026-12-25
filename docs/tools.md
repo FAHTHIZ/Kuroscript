@@ -9,7 +9,7 @@ An interactive session on the bytecode VM.
 
 ```text
 $ kuro repl
-KuroScript 0.2.0-dev REPL. Type :help for commands, :quit to leave.
+Kuro 0.2.0-dev REPL. Type :help for commands, :quit to leave.
 kuro> let langs = ["kuro", "nim", "zig"]
 kuro> langs.len()
 3

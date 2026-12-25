@@ -217,13 +217,13 @@ monomorphic code and backend equivalence is unaffected. Values print with the ty
   checks generic bodies at the definition against trait bounds, while C++ checks each
   instantiation, which yields errors inside library code at use sites
   ([Effective Rust: generics](https://effective-rust.com/generics.html)). Definition checking
-  gives local, teachable errors, the property KuroScript values most.
+  gives local, teachable errors, the property Kuro values most.
 - **Monomorphization rather than dictionary passing.** Go 1.18 implements generics with
   GC-shape stenciling plus runtime dictionaries to bound code size
   ([Go generics implementation](https://go.googlesource.com/proposal/+/master/design/generics-implementation-dictionaries-go1.18.md)),
   and Swift uses witness tables for separately compiled generic code
   ([Swift generics](https://download.swift.org/docs/assets/generics.pdf)). Both exist to support
-  separate compilation and ABI stability, which KuroScript does not have yet (programs are
+  separate compilation and ABI stability, which Kuro does not have yet (programs are
   compiled whole). Monomorphization keeps both backends unchanged and fast, at the known cost of
   code size and compile time ([Effective Rust: type system](https://effective-rust.com/use-types-2.html)).
   A dictionary-based fallback can be added later without changing the source language.
@@ -277,7 +277,7 @@ n3
   Otherwise `<` is a comparison. `g(a < B, C > (d))` therefore reads as a call with type
   arguments; write such comparisons with parentheses. Rust avoids the question with `::<>`
   ([Rust reference: paths in expressions](https://doc.rust-lang.org/reference/paths.html#paths-in-expressions));
-  C# uses the same token-after-`>` rule as KuroScript
+  C# uses the same token-after-`>` rule as Kuro
   ([C# specification: grammar ambiguities](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/lexical-structure#6252-grammar-ambiguities)).
 
 ## Not implemented yet

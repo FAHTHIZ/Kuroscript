@@ -1,4 +1,4 @@
-# KuroScript implementation status
+# Kuro implementation status
 
 This file is the honest record of what exists, what is in progress, and what is only planned.
 A feature is listed as **done** only when it is implemented *and* covered by tests in CI.

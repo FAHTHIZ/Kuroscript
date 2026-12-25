@@ -1,5 +1,5 @@
-// A first KuroScript program.
-let language = "KuroScript"
+// A first Kuro program.
+let language = "Kuro"
 print("Hello from " + language + "!")
 
 let width = 6

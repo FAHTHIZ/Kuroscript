@@ -1,4 +1,4 @@
-# KuroScript language reference — draft
+# Kuro language reference — draft
 
 **Status:** Draft grammar for the current `0.2.0-dev` parser. This is a source-derived reference, not yet a frozen compatibility contract. It intentionally documents reserved syntax and parser limits as well as accepted forms. Semantic restrictions (types, generic bounds, mutability, exhaustiveness and visibility) are described in the linked design documents and are not all expressible in this grammar.
 
