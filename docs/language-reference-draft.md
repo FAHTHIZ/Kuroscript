@@ -180,7 +180,10 @@ primary         = INT | FLOAT | STRING | INTERPOLATED_STRING
                 | array_or_map_literal
                 | struct_literal
                 | lambda
-                | match_expression ;
+                | match_expression
+                | if_expression ;
+
+if_expression   = "if" expression block "else" ( block | if_expression ) ;
 
 array_or_map_literal
                 = "[" "]"
@@ -204,6 +207,40 @@ match_expression
                     { pattern [ "if" expression ] "=>" ( expression | block )
                       ( "," | implicit_semicolon ) }
                   "}" ;
+```
+
+### Blocks as values
+
+`if` / `else` is an expression when it appears where a value is expected, and a `match` arm may be
+a block. Such a block runs its statements in order and its last statement, an expression, is its
+value. A trailing `if ... else ...` statement inside a value block is itself the value. A block that
+always leaves (`return`, `break`, `continue`, `panic`) has no value and fits any type. Branches
+must have the same type; `null` in one branch and `T` in another give `T?`. An `if` used as a value
+needs an `else`, and `if let` cannot be used as a value (use `match` with a `null` arm). A `match`
+written as a statement runs its block arms only for their effects.
+
+```kuro
+fn describe(n: Int) -> String {
+    let size = match n {
+        0 => "none",
+        _ => {
+            let digits = str(n).len()
+            if digits > 2 { "many digits" } else { "a few digits" }
+        },
+    }
+    return if n < 0 { "negative, " + size } else { size }
+}
+print(describe(0))
+print(describe(-5))
+print(describe(1234))
+```
+
+Output:
+
+```text
+none
+negative, a few digits
+many digits
 ```
 
 The empty map literal is `[:]`; the empty array literal is `[]`. Non-empty array and map literals share the bracket syntax and are distinguished by a colon after the first expression. Struct literals use named fields. The parser's struct-literal lookahead is contextual; parentheses, call arguments, indexes and collection literals explicitly permit them.

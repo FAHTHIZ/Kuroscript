@@ -421,6 +421,18 @@ private:
     // ---------------------------------------------------------------- statements
     void block(Block& b) { for (auto& s : b.stmts) stmt(*s); }
     void nested_block(Block& b) { open("{"); block(b); close(); }
+    // Runs a block used as a value and stores its last expression in `result` (when not empty).
+    void value_block(Block& b, const std::string& result) {
+        if (!b.yields) { nested_block(b); return; }
+        open("{");
+        for (std::size_t i = 0; i + 1 < b.stmts.size(); ++i) stmt(*b.stmts[i]);
+        Stmt& last = *b.stmts.back();
+        at(last.span);
+        Val v = expr(*last.expr);
+        if (!result.empty() && !v.code.empty()) w(result + " = " + mv(v) + ";");
+        else if (!v.code.empty() && !v.temp) w("(void)(" + v.code + ");");
+        close();
+    }
 
     void stmt(Stmt& s) {
         at(s.span);
@@ -644,6 +656,7 @@ private:
             if (arm.expr && has_mutation(*arm.expr)) return true;
             if (arm.block) return true; // conservatively
         }
+        if (e.then_block || e.else_block) return true; // conservatively
         return false;
     }
     // Evaluates operands left to right. A non-temporary operand (a variable read) is copied
@@ -808,7 +821,21 @@ private:
             }
             case Expr::Kind::Lambda: return lambda(e);
             case Expr::Kind::Match: return match(e);
-            case Expr::Kind::If: break;
+            case Expr::Kind::If: {
+                Val c = expr(*e.left);
+                sync();
+                const bool has_value = e.type && e.type->kind != TK::Void;
+                std::string result;
+                if (has_value) { result = fresh(); w(ctype(e.type) + " " + result + "{};"); }
+                open("if (" + c.code + ") {");
+                value_block(*e.then_block, result);
+                close();
+                open("else {");
+                value_block(*e.else_block, result);
+                close();
+                if (!has_value) return {"", false};
+                return {result, true};
+            }
         }
         unsupported("unsupported expression");
     }
@@ -1065,7 +1092,7 @@ private:
                 w("if (!(" + g.code + ")) goto " + fail + ";");
             }
             if (arm.block) {
-                nested_block(*arm.block);
+                value_block(*arm.block, has_value ? result : std::string());
             } else {
                 Val v = expr(*arm.expr);
                 if (has_value && !v.code.empty()) w(result + " = " + mv(v) + ";");

@@ -1,0 +1,17 @@
+negative
+zero
+positive
+none
+one
+some
+some
+many
+6
+null
+5
+20
+10
+8
+["1", "two", "3"]
+--- stderr
+--- exit 0

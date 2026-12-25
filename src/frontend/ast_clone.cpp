@@ -35,6 +35,7 @@ Block clone_block(const Block& b) {
     for (auto& s : b.stmts) c.stmts.push_back(clone_stmt(*s));
     c.open = b.open;
     c.close = b.close;
+    c.yields = b.yields;
     return c;
 }
 
@@ -77,6 +78,7 @@ ExprP clone_expr(const Expr& e) {
     c->field_index = e.field_index;
     c->place_mutating = e.place_mutating;
     c->by_ref = e.by_ref;
+    c->value_unused = e.value_unused;
     for (auto& t : e.type_args) c->type_args.push_back(t ? clone_type(*t) : nullptr);
     c->ref_span = e.ref_span;
     c->temp_slot = e.temp_slot;

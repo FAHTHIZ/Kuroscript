@@ -1,0 +1,45 @@
+// `if` / `else` as an expression, and match arms whose blocks yield a value.
+fn sign(x: Int) -> String {
+    return if x < 0 { "negative" } else if x == 0 { "zero" } else { "positive" }
+}
+
+fn classify(n: Int) -> String {
+    let size = match n {
+        0 => "none",
+        1 => "one",
+        _ => {
+            let digits = str(n).len()
+            if digits > 2 { "many" } else { "some" }
+        },
+    }
+    return size
+}
+
+fn first_even(xs: [Int]) -> Int? {
+    for x in xs {
+        let even = if x % 2 == 0 { x } else { continue }
+        return even
+    }
+    return null
+}
+
+print(sign(-4))
+print(sign(0))
+print(sign(9))
+for n in [0, 1, 7, 42, 1000] { print(classify(n)) }
+print(first_even([1, 3, 6, 8]))
+print(first_even([1, 3]))
+let maybe = if true { 5 } else { null }
+print(maybe ?? 0)
+var count = 0
+let total = if count == 0 {
+    count += 10
+    count * 2
+} else {
+    0
+}
+print(total)
+print(count)
+let f = fn(x: Int) -> Int => if x > 1 { x * 2 } else { 0 }
+print(f(4))
+print([1, 2, 3].map(fn(x: Int) -> String => if x == 2 { "two" } else { str(x) }))

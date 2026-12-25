@@ -815,6 +815,7 @@ private:
             case Tok::LBracket: return collection_literal();
             case Tok::Fn: return lambda();
             case Tok::Match: return match_expression();
+            case Tok::If: return if_expression();
             default: break;
         }
         error(t, "expected an expression");
@@ -998,6 +999,39 @@ private:
         return e;
     }
     bool looks_like_struct_literal_after_brace() const { return false; }
+
+    // `if cond { a } else { b }` used as a value. An `else` is required; `else if` nests another
+    // if expression as the only statement of the else block.
+    ExprP if_expression() {
+        const Token& kw = advance();
+        auto e = make(Expr::Kind::If, kw.span);
+        if (check(Tok::Let))
+            error(peek(), "'if let' cannot be used as a value", "use a match: match x { null => a, v => b }");
+        e->left = condition();
+        const bool saved = no_struct_literal_;
+        const RestoreFlag restore_saved{no_struct_literal_, saved};
+        no_struct_literal_ = false;
+        e->then_block = std::make_unique<Block>(condition_block());
+        if (check(Tok::Semicolon) && peek().implicit && peek(1).type == Tok::Else) ++pos_;
+        if (!match(Tok::Else))
+            error(peek(), "an 'if' used as a value needs an 'else' branch",
+                  "add one: if ready { 1 } else { 0 }");
+        if (check(Tok::If)) {
+            auto nested = if_expression();
+            Block b;
+            b.open = nested->span;
+            b.close = nested->span;
+            auto s = std::make_unique<Stmt>();
+            s->kind = Stmt::Kind::Expr;
+            s->span = nested->span;
+            s->expr = std::move(nested);
+            b.stmts.push_back(std::move(s));
+            e->else_block = std::make_unique<Block>(std::move(b));
+        } else {
+            e->else_block = std::make_unique<Block>(block());
+        }
+        return e;
+    }
 };
 
 } // namespace

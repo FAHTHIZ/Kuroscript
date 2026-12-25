@@ -37,7 +37,9 @@ struct Expr;
 using ExprP = std::unique_ptr<Expr>;
 struct Stmt;
 using StmtP = std::unique_ptr<Stmt>;
-struct Block { std::vector<StmtP> stmts; Span open; Span close; };
+// `yields`: set by the checker when the block is used as a value (an `if` expression branch or a
+// `match` arm); its last statement is then an expression statement whose value is the block's.
+struct Block { std::vector<StmtP> stmts; Span open; Span close; bool yields = false; };
 
 // What an identifier resolved to.
 enum class RefKind { None, Local, Capture, Function, Const, Type, Builtin };
@@ -114,6 +116,7 @@ struct Expr {
     bool by_ref = false;          // call argument written `&place` (for a `var` parameter)
     Span ref_span;                // span of the `&`
     int temp_slot = -1;           // scratch slot reserved by the checker
+    bool value_unused = false;    // a `match` written as a statement (its arms' values are discarded)
 };
 
 struct Stmt {

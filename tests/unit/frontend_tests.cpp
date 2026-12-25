@@ -80,6 +80,13 @@ impl C { fn inc(var self) { self.n += 1 } }
 let c = C { n: 0 }
 c.inc()
 )", {"cannot assign to 'c' because it was declared with 'let'"}, false},
+    {"if expression", "let x = if true { 1 } else { 2 }\nprint(x)\n", {}, true},
+    {"if expression needs else", "let x = if true { 1 }\n", {"needs an 'else' branch"}, false},
+    {"if expression branch types", "let x = if true { 1 } else { \"a\" }\n", {"'if' branches have different types: Int and String"}, false},
+    {"if expression with null is optional", "let x: Int? = if true { 1 } else { null }\nprint(x ?? 0)\n", {}, true},
+    {"if let is not a value", "let x = if let y = parse_int(\"1\") { y } else { 0 }\n", {"'if let' cannot be used as a value"}, false},
+    {"value block must end with an expression", "let x = if true { let y = 1 } else { 2 }\n", {"must end with an expression"}, false},
+    {"match block arm yields a value", "let x = match 3 {\n    1 => 10,\n    _ => {\n        let y = 2\n        y * 5\n    },\n}\nprint(x)\n", {}, true},
     {"recursive struct through an optional accepted", "struct Node { next: Node? }\n", {}, true},
     {"recursive enum accepted", "enum E { Leaf\n Pair(E, E) }\n", {}, true},
     {"struct that always contains itself rejected", "struct Node { next: Node }\n", {"can never be constructed"}, false},

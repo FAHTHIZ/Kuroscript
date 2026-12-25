@@ -140,6 +140,14 @@ private:
 
     // ---------------------------------------------------------------- statements
     void block(Block& b) { for (auto& s : b.stmts) stmt(*s); }
+    // A block used as a value leaves its last expression on the stack; a block without a value
+    // (it always leaves, or its value is unused) leaves a null so every path has the same height.
+    void value_block(Block& b) {
+        if (!b.yields) { block(b); emit(Op::Null); return; }
+        for (std::size_t i = 0; i + 1 < b.stmts.size(); ++i) stmt(*b.stmts[i]);
+        at(b.stmts.back()->span);
+        expr(*b.stmts.back()->expr);
+    }
 
     void stmt(Stmt& s) {
         at(s.span);
@@ -479,7 +487,16 @@ private:
                 return;
             }
             case Expr::Kind::Match: return match(e);
-            case Expr::Kind::If: break;
+            case Expr::Kind::If: {
+                expr(*e.left);
+                const std::size_t to_else = emit(Op::JumpIfFalse);
+                value_block(*e.then_block);
+                const std::size_t to_end = emit(Op::Jump);
+                patch(to_else);
+                value_block(*e.else_block);
+                patch(to_end);
+                return;
+            }
         }
         throw std::logic_error("codegen: unsupported expression");
     }
@@ -624,8 +641,7 @@ private:
                 fails.push_back(emit(Op::JumpIfFalse));
             }
             if (arm.block) {
-                block(*arm.block);
-                emit(Op::Null);
+                value_block(*arm.block);
             } else {
                 expr(*arm.expr);
             }

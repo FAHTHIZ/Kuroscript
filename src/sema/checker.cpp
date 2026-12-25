@@ -1402,6 +1402,7 @@ private:
                 return;
             }
             case Stmt::Kind::Expr: {
+                if (s.expr->kind == Expr::Kind::Match) s.expr->value_unused = true;
                 TypeP t = expr(*s.expr, nullptr);
                 (void)t;
                 const auto k = s.expr->kind;
@@ -1696,7 +1697,8 @@ private:
             case Expr::Kind::Lambda: return lambda(e, expected);
             case Expr::Kind::Match: return match_expr(e, expected);
             case Expr::Kind::Try: return try_expr(e, expected);
-            case Expr::Kind::EnumCase: case Expr::Kind::If: break;
+            case Expr::Kind::EnumCase: break;
+            case Expr::Kind::If: return if_expr(e, expected);
         }
         return set(e, T.error_t());
     }
@@ -2978,6 +2980,8 @@ public:
                 if (arm.expr) fix_expr(*arm.expr);
                 if (arm.block) fix_block(*arm.block);
             }
+            if (e.then_block) fix_block(*e.then_block);
+            if (e.else_block) fix_block(*e.else_block);
             if (e.lambda) {
                 for (auto& cap : e.lambda->captures) cap.outer_slot = syms[static_cast<std::size_t>(cap.outer_kind)].slot;
                 fix_block(e.lambda->body);
@@ -3004,12 +3008,123 @@ public:
 
 private:
     // ---- match
+    // A block used as a value: its statements run in order and its last statement, an
+    // expression, gives the value. A block that always leaves (return, break, continue, panic)
+    // has no value and fits any type; `diverges` is set then.
+    TypeP block_value(Block& b, TypeP expected, bool& diverges, const char* what) {
+        diverges = false;
+        push_scope(b.close);
+        TypeP t = nullptr;
+        if (!b.stmts.empty() && b.stmts.back()->kind == Stmt::Kind::If && has_else(*b.stmts.back())) {
+            // A trailing `if ... else ...` statement is the block's value: `{ if c { a } else { b } }`.
+            Stmt& s = *b.stmts.back();
+            auto wrapped = std::make_unique<Stmt>();
+            wrapped->kind = Stmt::Kind::Expr;
+            wrapped->span = s.span;
+            wrapped->expr = if_stmt_to_expr(s);
+            b.stmts.back() = std::move(wrapped);
+        }
+        Stmt* last = b.stmts.empty() ? nullptr : b.stmts.back().get();
+        if (last && last->kind == Stmt::Kind::Expr) {
+            bool dead = false;
+            for (std::size_t i = 0; i + 1 < b.stmts.size(); ++i) {
+                if (dead) { warn(b.stmts[i]->span, "unreachable code"); dead = false; }
+                stmt(*b.stmts[i]);
+                const auto k = b.stmts[i]->kind;
+                if (k == Stmt::Kind::Return || k == Stmt::Kind::Break || k == Stmt::Kind::Continue) dead = true;
+            }
+            if (dead) warn(last->span, "unreachable code");
+            b.yields = true;
+            t = expr(*last->expr, expected);
+            if (is_terminating_call(*last->expr)) { b.yields = false; diverges = true; t = nullptr; }
+        } else {
+            block_body(b);
+            if (terminates(b) || ends_in_jump(b)) diverges = true;
+            else {
+                err(b.close, std::string(what) + " used as a value must end with an expression",
+                    "put the value last, for example: { let y = x * 2; y + 1 }");
+                t = T.error_t();
+            }
+        }
+        pop_scope();
+        if (t && t->kind == TK::Void && !is_error(t) && !(expected && expected->kind == TK::Void)) {
+            err(last ? last->span : b.close, std::string(what) + " used as a value ends with an expression that returns nothing");
+            t = T.error_t();
+        }
+        return t;
+    }
+    static bool has_else(const Stmt& s) {
+        if (s.else_block) return true;
+        return s.else_if && s.else_if->kind == Stmt::Kind::If && has_else(*s.else_if);
+    }
+    static ExprP if_stmt_to_expr(Stmt& s) {
+        auto e = std::make_unique<Expr>();
+        e->kind = Expr::Kind::If;
+        e->span = s.span;
+        e->left = std::move(s.expr);
+        e->then_block = std::make_unique<Block>(std::move(s.body));
+        if (s.else_block) {
+            e->else_block = std::move(s.else_block);
+        } else {
+            auto inner = std::make_unique<Stmt>();
+            inner->kind = Stmt::Kind::Expr;
+            inner->span = s.else_if->span;
+            inner->expr = if_stmt_to_expr(*s.else_if);
+            Block b;
+            b.open = b.close = inner->span;
+            b.stmts.push_back(std::move(inner));
+            e->else_block = std::make_unique<Block>(std::move(b));
+        }
+        return e;
+    }
+    bool ends_in_jump(const Block& b) const {
+        if (b.stmts.empty()) return false;
+        const auto k = b.stmts.back()->kind;
+        return k == Stmt::Kind::Break || k == Stmt::Kind::Continue;
+    }
+    // Joins one branch's type into the running result type of an `if` or `match` expression.
+    // `null` in one branch and `T` in another give `T?`.
+    void join_branch(TypeP& result, bool& saw_null, bool& failed, TypeP t, const Span& sp, const char* what) {
+        if (!t) return;
+        if (is_error(t)) { failed = true; return; }
+        if (t->kind == TK::Null) { saw_null = true; return; }
+        if (!result) { result = t; return; }
+        if (assignable(t, result)) return;
+        if (assignable(result, t)) { result = t; return; }
+        err(sp, std::string(what) + " have different types: " + type_name(result) + " and " + type_name(t));
+        failed = true;
+    }
+    TypeP finish_branches(Expr& e, TypeP result, bool saw_null, bool failed, TypeP expected) {
+        if (failed) return set(e, T.error_t());
+        if (saw_null) {
+            if (!result) result = expected && expected->kind == TK::Optional ? expected : T.null_t();
+            else if (result->kind != TK::Optional) result = T.optional(result);
+        }
+        if (!result) result = expected ? expected : T.void_t();
+        if (expected && assignable(result, expected)) result = expected;
+        return set(e, result);
+    }
+
+    TypeP if_expr(Expr& e, TypeP expected) {
+        TypeP c = expr(*e.left, T.bool_t());
+        if (!is_error(c) && c->kind != TK::Bool) bool_condition_error(*e.left, c);
+        TypeP result = nullptr;
+        bool saw_null = false, failed = false, d1 = false, d2 = false;
+        TypeP a = block_value(*e.then_block, expected, d1, "an 'if' branch");
+        join_branch(result, saw_null, failed, a, e.then_block->close, "'if' branches");
+        TypeP b = block_value(*e.else_block, result ? result : expected, d2, "an 'else' branch");
+        join_branch(result, saw_null, failed, b, e.else_block->close, "'if' branches");
+        return finish_branches(e, result, saw_null, failed, expected);
+    }
+
     TypeP match_expr(Expr& e, TypeP expected) {
         TypeP st = expr(*e.left, nullptr);
         e.temp_slot = ctx->next_slot++;
-        bool any_block = false;
+        // A match written as a statement, or whose value nobody wants, runs its block arms for
+        // their effects; otherwise each block arm yields its last expression.
+        const bool statement = e.value_unused || (expected && expected->kind == TK::Void);
         TypeP result = nullptr;
-        bool result_error = false;
+        bool saw_null = false, failed = false;
         for (auto& arm : e.arms) {
             push_scope(arm.block ? arm.block->close : arm.span);
             pattern(*arm.pattern, st);
@@ -3017,32 +3132,22 @@ private:
                 TypeP g = expr(*arm.guard, T.bool_t());
                 if (!is_error(g) && g->kind != TK::Bool) err(arm.guard->span, "match guard must be Bool, found " + type_name(g));
             }
-            if (arm.block) {
-                any_block = true;
+            if (arm.block && statement) {
                 block_body(*arm.block);
+            } else if (arm.block) {
+                bool diverges = false;
+                TypeP t = block_value(*arm.block, result ? result : expected, diverges, "a match arm");
+                join_branch(result, saw_null, failed, t, arm.block->close, "match arms");
             } else {
                 TypeP t = expr(*arm.expr, result ? result : expected);
-                if (is_error(t)) result_error = true;
-                else if (!result) { if (t->kind != TK::Null) result = t; }
-                else if (!assignable(t, result)) {
-                    if (assignable(result, t)) result = t;
-                    else { err(arm.expr->span, "match arms have different types: " + type_name(result) + " and " + type_name(t)); result_error = true; }
-                }
+                if (statement || is_terminating_call(*arm.expr)) { pop_scope(); continue; }
+                join_branch(result, saw_null, failed, t, arm.expr->span, "match arms");
             }
             pop_scope();
         }
         if (!is_error(st)) exhaustiveness(e, st);
-        if (any_block) {
-            if (expected && expected->kind != TK::Void && !is_error(expected)) {
-                err(e.span, "a match used as a value cannot have block arms", "use expressions for every arm, or assign inside each block");
-                return set(e, T.error_t());
-            }
-            return set(e, T.void_t());
-        }
-        if (result_error) return set(e, T.error_t());
-        if (!result) result = expected ? expected : T.void_t();
-        if (expected && assignable(result, expected)) result = expected;
-        return set(e, result);
+        if (statement) return set(e, T.void_t());
+        return finish_branches(e, result, saw_null, failed, expected);
     }
 
     void pattern(Pattern& p, TypeP t) {
