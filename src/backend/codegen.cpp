@@ -670,6 +670,25 @@ private:
                 emit(Op::Load, src); push_int(p.int_value); emit(Op::Eq);
                 fails.push_back(emit(Op::JumpIfFalse));
                 return;
+            case Pattern::Kind::Range:
+                emit(Op::Load, src); push_int(p.int_value); emit(Op::GeI);
+                fails.push_back(emit(Op::JumpIfFalse));
+                emit(Op::Load, src); push_int(p.range_hi); emit(p.range_inclusive ? Op::LeI : Op::LtI);
+                fails.push_back(emit(Op::JumpIfFalse));
+                return;
+            case Pattern::Kind::Or: {
+                // Alternatives are tried in order; they store their bindings into shared slots.
+                std::vector<std::size_t> matched;
+                for (std::size_t a = 0; a < p.subpatterns.size(); ++a) {
+                    if (a + 1 == p.subpatterns.size()) { pattern(*p.subpatterns[a], src, fails); break; }
+                    std::vector<std::size_t> next;
+                    pattern(*p.subpatterns[a], src, next);
+                    matched.push_back(emit(Op::Jump));
+                    for (auto f : next) patch(f);
+                }
+                for (auto j : matched) patch(j);
+                return;
+            }
             case Pattern::Kind::String:
                 emit(Op::Load, src); emit(Op::Const, const_string(p.string_value)); emit(Op::Eq);
                 fails.push_back(emit(Op::JumpIfFalse));

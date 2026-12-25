@@ -394,7 +394,9 @@ private:
         for (auto& g : gs) {
             if (!seen.insert(g.name).second || (outer && outer->count(g.name)))
                 err(g.span, "type parameter '" + g.name + "' is already declared");
-            else if (struct_index.count(g.name) || enum_index.count(g.name) || is_primitive_name(g.name) || g.name == "Self")
+            else if ((struct_index.count(g.name) || enum_index.count(g.name)) && opt.builtin_files.count(g.span.file)) {
+                // allowed: see CheckOptions::builtin_files
+            } else if (struct_index.count(g.name) || enum_index.count(g.name) || is_primitive_name(g.name) || g.name == "Self")
                 err(g.span, "type parameter '" + g.name + "' has the same name as a type");
             out.push_back(new_param(g));
         }
@@ -3195,6 +3197,10 @@ private:
                 syms[static_cast<std::size_t>(id)].used = true;
                 p.slot = syms[static_cast<std::size_t>(id)].slot;
             }
+            if (p.kind == Pattern::Kind::Or) {
+                if (!p.subpatterns.empty()) pattern(*p.subpatterns[0], T.error_t());
+                return;
+            }
             for (auto& sp : p.subpatterns) pattern(*sp, T.error_t());
             return;
         }
@@ -3217,6 +3223,42 @@ private:
             case Pattern::Kind::Int:
                 if (t->kind != TK::Int) err(p.span, "integer pattern cannot match a value of type " + type_name(t));
                 return;
+            case Pattern::Kind::Range:
+                if (t->kind != TK::Int) { err(p.span, "range pattern cannot match a value of type " + type_name(t)); return; }
+                if (p.range_inclusive ? p.int_value > p.range_hi : p.int_value >= p.range_hi)
+                    err(p.span, "range pattern matches no values", p.range_inclusive ? "the lower bound must not exceed the upper bound"
+                                                                                      : "the lower bound must be below the upper bound; use '..=' to include it");
+                return;
+            case Pattern::Kind::Or: {
+                // Every alternative binds the same names with the same types; the bindings share
+                // the first alternative's slots, so the arm body sees one variable per name.
+                pattern(*p.subpatterns[0], t);
+                std::vector<Pattern*> first;
+                bindings_of(*p.subpatterns[0], first);
+                for (std::size_t a = 1; a < p.subpatterns.size(); ++a) {
+                    Pattern& alt = *p.subpatterns[a];
+                    push_scope(alt.span);
+                    pattern(alt, t);
+                    std::vector<Pattern*> mine;
+                    bindings_of(alt, mine);
+                    for (Pattern* b : mine) {
+                        Pattern* match = nullptr;
+                        for (Pattern* f : first) if (f->name == b->name) match = f;
+                        if (!match) { err(b->span, "'" + b->name + "' is bound in this alternative but not in the first one", "every alternative of a '|' pattern must bind the same names"); continue; }
+                        if (!is_error(match->type) && !is_error(b->type) && match->type != b->type)
+                            err(b->span, "'" + b->name + "' has type " + type_name(b->type) + " here but " + type_name(match->type) + " in the first alternative");
+                        b->slot = match->slot;
+                    }
+                    for (Pattern* f : first) {
+                        bool found = false;
+                        for (Pattern* b : mine) if (b->name == f->name) found = true;
+                        if (!found) err(alt.span, "this alternative does not bind '" + f->name + "'", "every alternative of a '|' pattern must bind the same names");
+                    }
+                    for (auto& [name, id] : ctx->scopes.back()) { (void)name; syms[static_cast<std::size_t>(id)].used = true; }
+                    pop_scope();
+                }
+                return;
+            }
             case Pattern::Kind::String:
                 if (t->kind != TK::String) err(p.span, "string pattern cannot match a value of type " + type_name(t));
                 return;
@@ -3251,6 +3293,12 @@ private:
                 return;
             }
         }
+    }
+
+    static void bindings_of(Pattern& p, std::vector<Pattern*>& out) {
+        if (p.kind == Pattern::Kind::Binding) { if (p.name != "_") out.push_back(&p); return; }
+        if (p.kind == Pattern::Kind::Or) { if (!p.subpatterns.empty()) bindings_of(*p.subpatterns[0], out); return; }
+        for (auto& sp : p.subpatterns) bindings_of(*sp, out);
     }
 
     // Pattern usefulness (Maranget, "Warnings for pattern matching", JFP 2007), specialised to
@@ -3294,7 +3342,26 @@ private:
         }
         return true;
     }
-    static std::vector<Row> specialize(const std::vector<Row>& m, const Ctor& c, std::size_t arity) {
+    // Rows whose first pattern is `a | b` become one row per alternative.
+    static std::vector<Row> expand(const std::vector<Row>& m) {
+        std::vector<Row> out;
+        for (auto& row : m) {
+            if (!row.empty() && row[0] && row[0]->kind == Pattern::Kind::Or) {
+                std::vector<Row> alts;
+                for (auto& alt : row[0]->subpatterns) {
+                    Row r = row;
+                    r[0] = alt.get();
+                    alts.push_back(std::move(r));
+                }
+                for (auto& r : expand(alts)) out.push_back(std::move(r));
+            } else {
+                out.push_back(row);
+            }
+        }
+        return out;
+    }
+    static std::vector<Row> specialize(const std::vector<Row>& m0, const Ctor& c, std::size_t arity) {
+        const std::vector<Row> m = expand(m0);
         std::vector<Row> out;
         for (auto& row : m) {
             Ctor h;
@@ -3312,14 +3379,24 @@ private:
         }
         return out;
     }
-    static std::vector<Row> default_matrix(const std::vector<Row>& m) {
+    static std::vector<Row> default_matrix(const std::vector<Row>& m0) {
+        const std::vector<Row> m = expand(m0);
         std::vector<Row> out;
         for (auto& row : m) if (is_wild(row[0])) out.emplace_back(row.begin() + 1, row.end());
         return out;
     }
-    bool useful(const std::vector<Row>& m, const Row& q, const std::vector<TypeP>& types, int depth = 0) const {
+    bool useful(const std::vector<Row>& m0, const Row& q, const std::vector<TypeP>& types, int depth = 0) const {
         if (depth > 64) return false;
-        if (q.empty()) return m.empty();
+        if (q.empty()) return m0.empty();
+        if (q[0] && q[0]->kind == Pattern::Kind::Or) {
+            for (auto& alt : q[0]->subpatterns) {
+                Row q2 = q;
+                q2[0] = alt.get();
+                if (useful(m0, q2, types, depth + 1)) return true;
+            }
+            return false;
+        }
+        const std::vector<Row> m = expand(m0);
         TypeP t = types.empty() ? nullptr : types[0];
         std::vector<TypeP> rest(types.begin() + (types.empty() ? 0 : 1), types.end());
         Ctor c;

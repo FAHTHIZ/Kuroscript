@@ -965,19 +965,44 @@ private:
         return e;
     }
 
+    // pattern = single_pattern { "|" single_pattern }
     PatternP pattern() {
+        auto first = single_pattern();
+        if (!check(Tok::Pipe)) return first;
+        auto p = std::make_unique<Pattern>();
+        p->kind = Pattern::Kind::Or;
+        p->span = first->span;
+        p->subpatterns.push_back(std::move(first));
+        while (match(Tok::Pipe)) p->subpatterns.push_back(single_pattern());
+        const Span& last = p->subpatterns.back()->span;
+        if (last.line == p->span.line && last.col >= p->span.col) p->span.len = last.col + last.len - p->span.col;
+        return p;
+    }
+    bool int_literal_ahead(std::size_t k) const {
+        return peek(k).type == Tok::Int ||
+               (peek(k).type == Tok::Minus && (peek(k + 1).type == Tok::Int || peek(k + 1).type == Tok::IntMinMagnitude));
+    }
+    std::int64_t int_literal() {
+        const bool neg = match(Tok::Minus);
+        const Token& v = advance();
+        return v.type == Tok::IntMinMagnitude ? std::numeric_limits<std::int64_t>::min() : neg ? -v.int_value : v.int_value;
+    }
+    PatternP single_pattern() {
         auto p = std::make_unique<Pattern>();
         const Token& t = peek();
         p->span = t.span;
         if (t.type == Tok::Ident && t.text == "_") { advance(); p->kind = Pattern::Kind::Wildcard; return p; }
-        if (t.type == Tok::Int || (t.type == Tok::Minus &&
-            (peek(1).type == Tok::Int || peek(1).type == Tok::IntMinMagnitude))) {
-            const bool neg = match(Tok::Minus);
-            const Token& v = advance();
+        if (int_literal_ahead(0)) {
             p->kind = Pattern::Kind::Int;
-            p->int_value = v.type == Tok::IntMinMagnitude
-                ? std::numeric_limits<std::int64_t>::min()
-                : neg ? -v.int_value : v.int_value;
+            p->int_value = int_literal();
+            if (check(Tok::DotDot) || check(Tok::DotDotEq)) {
+                p->range_inclusive = advance().type == Tok::DotDotEq;
+                if (!int_literal_ahead(0)) error(peek(), "expected an integer after '..' in a range pattern");
+                p->kind = Pattern::Kind::Range;
+                p->range_hi = int_literal();
+                const Span& end = previous().span;
+                if (end.line == p->span.line) p->span.len = end.col + end.len - p->span.col;
+            }
             return p;
         }
         if (t.type == Tok::String) { advance(); p->kind = Pattern::Kind::String; p->string_value = t.text; return p; }

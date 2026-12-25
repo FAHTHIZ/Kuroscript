@@ -158,6 +158,12 @@ print(twice(Sq { s: 2.0 }))
     {"bitwise operators reject Bool", "print(true & false)\n", {"operator '&' requires Int operands", "use 'and'"}, false},
     {"~ rejects Float", "print(~1.5)\n", {"operator '~' requires Int"}, false},
     {"constant shift out of range", "const X = 1 << 64\n", {"shift amount 64 is out of range 0..63"}, false},
+    {"or-pattern shares bindings", "enum S { A(Int), B(Int), C }\nfn f(s: S) -> Int {\n    return match s {\n        A(x) | B(x) => x,\n        C => 0,\n    }\n}\nprint(f(S.B(3)))\n", {}, true},
+    {"or-pattern alternatives must bind the same names", "enum S { A(Int), B(Int) }\nfn f(s: S) -> Int {\n    return match s {\n        A(x) | B(_) => 1,\n    }\n}\n", {"this alternative does not bind 'x'"}, false},
+    {"or-pattern bindings must agree on type", "enum S { A(Int), B(String) }\nfn f(s: S) -> Int {\n    return match s {\n        A(x) | B(x) => 1,\n    }\n}\n", {"'x' has type String here but Int"}, false},
+    {"or-patterns count for exhaustiveness", "enum S { A, B, C }\nfn f(s: S) -> Int {\n    return match s {\n        A | B => 1,\n    }\n}\n", {"missing: C"}, false},
+    {"empty range pattern", "fn f(x: Int) -> Int {\n    return match x {\n        5..5 => 1,\n        _ => 0,\n    }\n}\n", {"range pattern matches no values"}, false},
+    {"range pattern needs Int", "fn f(x: String) -> Int {\n    return match x {\n        1..=3 => 1,\n        _ => 0,\n    }\n}\n", {"range pattern cannot match a value of type String"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

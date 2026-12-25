@@ -1,0 +1,63 @@
+// Or-patterns (with bindings shared across alternatives) and Int range patterns.
+enum Shape {
+    Circle(Float)
+    Square(Float)
+    Rect(Float, Float)
+    Dot
+}
+
+fn describe(s: Shape) -> String {
+    return match s {
+        Circle(r) | Square(r) => "round-ish {r}",
+        Rect(w, h) if w == h => "square rect {w}",
+        Rect(_, _) | Dot => "other",
+    }
+}
+
+fn grade(score: Int) -> String {
+    return match score {
+        90..=100 => "A",
+        80..90 => "B",
+        70..80 => "C",
+        0 | 1 | 2 => "barely",
+        _ => "F",
+    }
+}
+
+fn weekend(d: String) -> Bool {
+    return match d {
+        "sat" | "sun" => true,
+        _ => false,
+    }
+}
+
+for s in [Shape.Circle(1.5), Shape.Square(2.0), Shape.Rect(3.0, 3.0), Shape.Rect(1.0, 2.0), Shape.Dot] {
+    print(describe(s))
+}
+for n in [95, 85, 75, 1, 50, 100, 90] {
+    print(grade(n))
+}
+print("{weekend("sat")} {weekend("mon")}")
+enum Pair {
+    P(Shape, Int)
+}
+
+match Pair.P(Shape.Square(4.0), 7) {
+    Pair.P(Circle(x) | Square(x), 1 | 7) => print("matched {x}"),
+    _ => print("no"),
+}
+
+// A program's own single-letter types do not clash with the prelude's type parameters.
+enum E {
+    A(Int)
+    B(Int)
+}
+
+struct T {
+    v: Int
+}
+
+let r: Result<Int, String> = match E.B(4) {
+    A(x) | B(x) => Ok(x + T { v: 1 }.v),
+}
+print(r)

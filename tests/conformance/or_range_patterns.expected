@@ -1,0 +1,17 @@
+round-ish 1.5
+round-ish 2.0
+square rect 3.0
+other
+other
+A
+B
+C
+barely
+F
+A
+A
+true false
+matched 4.0
+Result.Ok(5)
+--- stderr
+--- exit 0

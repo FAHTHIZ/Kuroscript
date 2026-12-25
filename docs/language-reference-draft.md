@@ -286,9 +286,10 @@ The empty map literal is `[:]`; the empty array literal is `[]`. Non-empty array
 ## 6. Patterns
 
 ```ebnf
-pattern         = "_"
-                | INT
-                | "-" INT
+pattern         = single_pattern { "|" single_pattern } ;
+single_pattern  = "_"
+                | int_literal
+                | int_literal ( ".." | "..=" ) int_literal
                 | STRING
                 | "true"
                 | "false"
@@ -297,6 +298,46 @@ pattern         = "_"
                 | IDENT "." IDENT
                 | IDENT "(" [ pattern_list ] ")" ;
 pattern_list    = pattern { "," pattern } [ "," ] ;
+int_literal     = [ "-" ] INT ;
+```
+
+`a | b` matches when any alternative matches, tried left to right. Every alternative must bind
+the same names with the same types, so `Circle(r) | Square(r) => r` gives the arm one `r`.
+`lo..hi` matches an `Int` in `lo` up to but not including `hi`; `lo..=hi` includes `hi`. A range
+that matches nothing is an error. Alternatives count toward exhaustiveness, so
+`A | B => ..., C => ...` covers an enum with variants `A`, `B` and `C`; ranges never make a
+match on `Int` exhaustive, so such a match still needs `_`.
+
+```kuro
+enum Shape {
+    Circle(Float)
+    Square(Float)
+    Dot
+}
+
+fn size(s: Shape) -> Float {
+    return match s {
+        Circle(r) | Square(r) => r,
+        Dot => 0.0,
+    }
+}
+
+fn grade(score: Int) -> String {
+    return match score {
+        90..=100 => "A",
+        80..90 => "B",
+        0 | 1 => "barely",
+        _ => "F",
+    }
+}
+
+print("{size(Shape.Square(2.5))} {grade(90)} {grade(89)} {grade(1)}")
+```
+
+Output:
+
+```text
+2.5 A B barely
 ```
 
 A bare identifier pattern is a binding unless semantic analysis resolves it as a unit enum variant. A qualified or payload-carrying enum pattern is treated as a variant. The checker, not the parser, determines whether the match is exhaustive and whether arms are unreachable.

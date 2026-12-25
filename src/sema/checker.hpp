@@ -8,6 +8,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -110,6 +111,9 @@ struct Program {
 
 struct CheckOptions {
     bool warn_unused = true;
+    // Files of the built-in prelude. Their type parameters (T, E, ...) may share a name with a
+    // program's own types, since a type parameter shadows a type of the same name.
+    std::set<int> builtin_files;
 };
 
 // Type checks the program in place. Returns false if errors were reported.

@@ -47,11 +47,15 @@ enum class RefKind { None, Local, Capture, Function, Const, Type, Builtin };
 struct Pattern;
 using PatternP = std::unique_ptr<Pattern>;
 struct Pattern {
-    enum class Kind { Wildcard, Binding, Int, String, Bool, Null, Variant };
+    // Or: `a | b | c`, alternatives in `subpatterns`. Range: Int `int_value..range_hi` or
+    // `int_value..=range_hi`.
+    enum class Kind { Wildcard, Binding, Int, String, Bool, Null, Variant, Or, Range };
     Kind kind = Kind::Wildcard;
     std::string name;            // binding name or variant name
     std::string enum_name;       // optional qualifier: Shape.Circle
     std::int64_t int_value = 0;
+    std::int64_t range_hi = 0;
+    bool range_inclusive = false;
     bool bool_value = false;
     std::string string_value;
     std::vector<PatternP> subpatterns;

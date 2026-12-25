@@ -1116,6 +1116,8 @@ private:
         return {result, true};
     }
 
+    struct Bound { Pattern* p; TypeP type; std::string value; };
+    std::vector<Bound>* collect_ = nullptr; // set while testing the alternatives of an or-pattern
     void pattern(Pattern& p, const std::string& src, TypeP st, const std::string& fail) {
         const bool opt = st && st->kind == TK::Optional;
         switch (p.kind) {
@@ -1124,10 +1126,45 @@ private:
                 TypeP bt = p.type ? p.type : st;
                 const bool unwrap = opt && bt && bt->kind != TK::Optional;
                 if (unwrap) w("if (!" + src + ".has_value()) goto " + fail + ";");
-                w(ctype(bt) + " " + var(p.slot, p.name) + " = " + (unwrap ? "*" : "") + src + ";");
+                const std::string value = (unwrap ? "*" : "") + src;
+                if (collect_) { collect_->push_back({&p, bt, value}); return; }
+                w(ctype(bt) + " " + var(p.slot, p.name) + " = " + value + ";");
                 return;
             }
             case Pattern::Kind::Int: w("if (!(" + src + " == " + int_lit(p.int_value) + ")) goto " + fail + ";"); return;
+            case Pattern::Kind::Range:
+                w("if (!(" + src + " >= " + int_lit(p.int_value) + " && " + src + (p.range_inclusive ? " <= " : " < ") +
+                  int_lit(p.range_hi) + ")) goto " + fail + ";");
+                return;
+            case Pattern::Kind::Or: {
+                // Test the alternatives without declaring anything (a goto may not jump over a
+                // declaration), remember which one matched, then bind each name from that one.
+                const std::string which = fresh(), done = fresh();
+                w("int " + which + ";"); // no initializer, so a goto may jump past it
+                std::vector<std::vector<Bound>> bound(p.subpatterns.size());
+                for (std::size_t a = 0; a < p.subpatterns.size(); ++a) {
+                    const bool last = a + 1 == p.subpatterns.size();
+                    const std::string next = last ? fail : fresh();
+                    std::vector<Bound>* saved = collect_;
+                    collect_ = &bound[a];
+                    pattern(*p.subpatterns[a], src, st, next);
+                    collect_ = saved;
+                    w(which + " = " + std::to_string(a) + "; goto " + done + ";");
+                    if (!last) w(next + ":;");
+                }
+                w(done + ":;");
+                for (const Bound& b0 : bound[0]) {
+                    std::string value;
+                    for (std::size_t a = bound.size(); a-- > 0;) {
+                        std::string v;
+                        for (const Bound& b : bound[a]) if (b.p->name == b0.p->name) v = b.value;
+                        value = value.empty() ? v : "(" + which + " == " + std::to_string(a) + " ? " + v + " : " + value + ")";
+                    }
+                    if (collect_) collect_->push_back({b0.p, b0.type, value});
+                    else w(ctype(b0.type) + " " + var(b0.p->slot, b0.p->name) + " = " + value + ";");
+                }
+                return;
+            }
             case Pattern::Kind::String: w("if (!(" + src + " == " + str_const(p.string_value) + ")) goto " + fail + ";"); return;
             case Pattern::Kind::Bool: w("if (!(" + src + " == " + (p.bool_value ? "true" : "false") + ")) goto " + fail + ";"); return;
             case Pattern::Kind::Null: w("if (" + src + ".has_value()) goto " + fail + ";"); return;

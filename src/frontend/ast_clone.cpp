@@ -20,6 +20,8 @@ PatternP clone_pattern(const Pattern& p) {
     c->name = p.name;
     c->enum_name = p.enum_name;
     c->int_value = p.int_value;
+    c->range_hi = p.range_hi;
+    c->range_inclusive = p.range_inclusive;
     c->bool_value = p.bool_value;
     c->string_value = p.string_value;
     for (auto& s : p.subpatterns) c->subpatterns.push_back(clone_pattern(*s));

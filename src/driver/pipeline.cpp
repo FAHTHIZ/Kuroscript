@@ -121,7 +121,10 @@ void compile_source(Compilation& c, const std::string& path, const std::string& 
     }
     if (!c.diags.has_errors()) add_prelude(c);
     if (c.diags.has_errors()) { c.ok = false; return; }
-    c.ok = check_program(*c.program, c.diags, options.check);
+    CheckOptions check = options.check;
+    for (auto& m : c.program->modules)
+        if (is_builtin_source(c, m->file)) check.builtin_files.insert(m->file);
+    c.ok = check_program(*c.program, c.diags, check);
 }
 
 bool is_builtin_source(const Compilation& c, int file) {
