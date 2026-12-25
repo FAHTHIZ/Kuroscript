@@ -114,7 +114,8 @@ return_statement
 
 assignment_or_expression
                 = expression [ assign_op expression ] terminator ;
-assign_op       = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+assign_op       = "=" | "+=" | "-=" | "*=" | "/=" | "%="
+                | "&=" | "|=" | "^=" | "<<=" | ">>=" ;
 terminator      = ";" | implicit_semicolon ;
 ```
 
@@ -146,10 +147,14 @@ The parser groups operators from lowest precedence to highest as follows:
 | 3 | `== !=` | left |
 | 4 | `< <= > >=` | left |
 | 5 | `??` | right |
-| 6 | `+ -` | left |
-| 7 | `* / %` | left |
-| 8 | unary `! -` | prefix |
-| 9 | call, member, index, postfix `?` | left-to-right chaining |
+| 6 | `\|` | left |
+| 7 | `^` | left |
+| 8 | `&` | left |
+| 9 | `<< >>` | left |
+| 10 | `+ -` | left |
+| 11 | `* / %` | left |
+| 12 | unary `! - ~` | prefix |
+| 13 | call, member, index, postfix `?` | left-to-right chaining |
 
 ```ebnf
 expression      = logical_or ;
@@ -157,16 +162,49 @@ logical_or      = logical_and { "or" logical_and } ;
 logical_and     = equality { "and" equality } ;
 equality        = comparison { ( "==" | "!=" ) comparison } ;
 comparison      = coalesce { ( "<" | "<=" | ">" | ">=" ) coalesce } ;
-coalesce        = additive [ "??" coalesce ] ;
+coalesce        = bit_or [ "??" coalesce ] ;
+bit_or          = bit_xor { "|" bit_xor } ;
+bit_xor         = bit_and { "^" bit_and } ;
+bit_and         = shift { "&" shift } ;
+shift           = additive { ( "<<" | ">>" ) additive } ;
 additive        = multiplicative { ( "+" | "-" ) multiplicative } ;
 multiplicative  = unary { ( "*" | "/" | "%" ) unary } ;
-unary           = ( "!" | "-" ) unary | postfix ;
+unary           = ( "!" | "-" | "~" ) unary | postfix ;
 postfix         = primary { call_suffix | member_suffix | index_suffix | "?" } ;
 call_suffix     = "(" [ argument_list ] ")" ;
 member_suffix   = "." IDENT [ "(" [ argument_list ] ")" ] ;
 index_suffix    = "[" expression "]" ;
 argument_list   = argument { "," argument } [ "," ] ;
 argument        = [ "&" ] expression ;
+```
+
+### Bitwise operators
+
+`&`, `|`, `^`, `~`, `<<` and `>>` work on `Int` only (use `and`, `or` and `!=` for `Bool`). They
+bind tighter than comparisons, unlike C, so `x & 1 == 0` means `(x & 1) == 0`. `<<` discards bits
+shifted past bit 63 and never reports overflow; `>>` is arithmetic and keeps the sign. A shift
+amount outside `0..63` is a runtime error (a compile-time error in constants). `>>` is written as
+two adjacent `>` characters, so nested generic arguments such as `Box<Box<Int>>` still close.
+
+```kuro
+fn popcount(x: Int) -> Int {
+    var n = 0
+    var v = x
+    while v != 0 {
+        v &= v - 1
+        n += 1
+    }
+    return n
+}
+
+const MASK = (1 << 8) - 1
+print("{0xF0 & MASK} {12 | 3} {12 ^ 10} {~0} {-16 >> 2} {popcount(255)}")
+```
+
+Output:
+
+```text
+240 15 6 -1 -4 8
 ```
 
 Calls, method calls, field access and indexing can be chained. Logical operators short-circuit. The parser's `??` operator is right-associative. Postfix `?` propagates an `Err` or missing optional from a function that returns the corresponding result/optional type.

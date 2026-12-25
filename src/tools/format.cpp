@@ -23,6 +23,8 @@ bool expects_operand(Tok t) {
         case Tok::Plus: case Tok::Minus: case Tok::Star: case Tok::Slash: case Tok::Percent: case Tok::Bang: case Tok::Amp:
         case Tok::Eq: case Tok::EqEq: case Tok::BangEq: case Tok::Lt: case Tok::LtEq: case Tok::Gt: case Tok::GtEq:
         case Tok::PlusEq: case Tok::MinusEq: case Tok::StarEq: case Tok::SlashEq: case Tok::PercentEq:
+        case Tok::Pipe: case Tok::Caret: case Tok::Tilde: case Tok::Shl:
+        case Tok::AmpEq: case Tok::PipeEq: case Tok::CaretEq: case Tok::ShlEq:
         case Tok::DotDot: case Tok::DotDotEq:
             return true;
         default:
@@ -53,6 +55,10 @@ bool space_between(const Token& prev, const Token& cur, bool prev_unary) {
     if (p == Tok::LParen || p == Tok::LBracket || p == Tok::Dot) return false;
     if (p == Tok::DotDot || p == Tok::DotDotEq || c == Tok::DotDot || c == Tok::DotDotEq) return false;
     if (prev_unary) return false;
+    // `>>` and `>>=` are written as two adjacent tokens; keep them together.
+    if (p == Tok::Gt && (c == Tok::Gt || c == Tok::GtEq) && prev.span.line == cur.span.line &&
+        prev.span.col + prev.span.len == cur.span.col)
+        return false;
     if (c == Tok::LParen || c == Tok::LBracket) return !ends_operand(p);
     if (p == Tok::LBrace) return c != Tok::RBrace;
     return true;
@@ -263,7 +269,7 @@ FormatResult format_source(const std::string& source) {
         else if (is_close(t.type) && !stack.empty()) stack.pop_back();
 
         if (t.type != Tok::Comment) {
-            prev_unary = t.type == Tok::Amp || ((t.type == Tok::Minus || t.type == Tok::Bang) &&
+            prev_unary = t.type == Tok::Tilde || ((t.type == Tok::Amp || t.type == Tok::Minus || t.type == Tok::Bang) &&
                          (!prev_code || prev_code_ends || expects_operand(prev_code->type)));
             prev_code = &t;
             prev_code_ends = ends[i];

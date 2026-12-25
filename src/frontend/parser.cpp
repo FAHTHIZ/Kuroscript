@@ -513,12 +513,15 @@ private:
         auto e = expression();
         static const std::unordered_map<Tok, std::string> assign_ops = {
             {Tok::Eq, "="}, {Tok::PlusEq, "+="}, {Tok::MinusEq, "-="}, {Tok::StarEq, "*="},
-            {Tok::SlashEq, "/="}, {Tok::PercentEq, "%="}};
+            {Tok::SlashEq, "/="}, {Tok::PercentEq, "%="}, {Tok::AmpEq, "&="}, {Tok::PipeEq, "|="},
+            {Tok::CaretEq, "^="}, {Tok::ShlEq, "<<="}};
         const auto it = assign_ops.find(peek().type);
-        if (it != assign_ops.end()) {
+        const bool shr_assign = shr_assign_ahead();
+        if (it != assign_ops.end() || shr_assign) {
             advance();
+            if (shr_assign) advance();
             s->kind = Stmt::Kind::Assign;
-            s->assign_op = it->second;
+            s->assign_op = shr_assign ? ">>=" : it->second;
             s->target = std::move(e);
             s->expr = expression();
             end_statement();
@@ -598,9 +601,18 @@ private:
         }
         return e;
     }
+    // `>>` and `>>=` are two adjacent tokens rather than one, so that nested generic argument
+    // lists such as `Box<Box<Int>>` close without splitting a token.
+    bool adjacent(std::size_t k) const {
+        const Token& a = peek(k);
+        const Token& b = peek(k + 1);
+        return a.span.line == b.span.line && a.span.col + a.span.len == b.span.col;
+    }
+    bool shr_ahead() const { return check(Tok::Gt) && peek(1).type == Tok::Gt && adjacent(0); }
+    bool shr_assign_ahead() const { return check(Tok::Gt) && peek(1).type == Tok::GtEq && adjacent(0); }
     ExprP comparison() {
         auto e = coalesce();
-        while (check(Tok::Lt) || check(Tok::LtEq) || check(Tok::Gt) || check(Tok::GtEq)) {
+        while ((check(Tok::Lt) || check(Tok::LtEq) || check(Tok::Gt) || check(Tok::GtEq)) && !shr_assign_ahead()) {
             const Token& op = advance();
             auto r = make(Expr::Kind::Binary, op.span);
             r->op = op.text; r->left = std::move(e); r->right = coalesce();
@@ -609,12 +621,43 @@ private:
         return e;
     }
     ExprP coalesce() {
-        auto e = additive();
+        auto e = bit_or();
         if (check(Tok::QuestionQuestion)) {
             const Token& op = advance();
             auto r = make(Expr::Kind::Coalesce, op.span);
             r->op = "??"; r->left = std::move(e); r->right = coalesce();
             return r;
+        }
+        return e;
+    }
+    // Bitwise operators bind tighter than comparisons (unlike C), so `x & 1 == 0` means
+    // `(x & 1) == 0`. From loosest: `|`, `^`, `&`, then the shifts `<<` and `>>`.
+    ExprP binary_left(ExprP (Parser::*next)(), std::initializer_list<Tok> ops) {
+        auto e = (this->*next)();
+        for (;;) {
+            bool hit = false;
+            for (Tok t : ops) hit = hit || check(t);
+            if (!hit) break;
+            const Token& op = advance();
+            auto r = make(Expr::Kind::Binary, op.span);
+            r->op = op.text; r->left = std::move(e); r->right = (this->*next)();
+            e = std::move(r);
+        }
+        return e;
+    }
+    ExprP bit_or() { return binary_left(&Parser::bit_xor, {Tok::Pipe}); }
+    ExprP bit_xor() { return binary_left(&Parser::bit_and, {Tok::Caret}); }
+    ExprP bit_and() { return binary_left(&Parser::shift, {Tok::Amp}); }
+    ExprP shift() {
+        auto e = additive();
+        while (check(Tok::Shl) || shr_ahead()) {
+            const Token& op = advance();
+            Span sp = op.span;
+            std::string text = op.text;
+            if (op.type == Tok::Gt) { advance(); sp.len = 2; text = ">>"; }
+            auto r = make(Expr::Kind::Binary, sp);
+            r->op = text; r->left = std::move(e); r->right = additive();
+            e = std::move(r);
         }
         return e;
     }
@@ -648,7 +691,7 @@ private:
             value->int_value = std::numeric_limits<std::int64_t>::min();
             return value;
         }
-        if (check(Tok::Bang) || check(Tok::Minus)) {
+        if (check(Tok::Bang) || check(Tok::Minus) || check(Tok::Tilde)) {
             const Token& op = advance();
             auto r = make(Expr::Kind::Unary, op.span);
             r->op = op.text; r->right = unary();

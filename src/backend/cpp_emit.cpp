@@ -594,6 +594,9 @@ private:
             if (op == "%") return "std::fmod(" + a + ", " + b + ")";
             return "(" + a + " " + op + " " + b + ")";
         }
+        if (op == "&" || op == "|" || op == "^") return "(" + a + " " + op + " " + b + ")";
+        if (op == "<<") return "kr::shl(" + a + ", " + b + ")";
+        if (op == ">>") return "kr::shr(" + a + ", " + b + ")";
         const char* fn = op == "+" ? "add" : op == "-" ? "sub" : op == "*" ? "mul" : op == "/" ? "div" : "mod";
         return std::string("kr::") + fn + "(" + a + ", " + b + ")";
     }
@@ -601,7 +604,7 @@ private:
     void assign(Stmt& s) {
         Expr& target = *s.target;
         const bool compound = s.assign_op != "=";
-        const std::string op = s.assign_op.substr(0, 1);
+        const std::string op = s.assign_op.substr(0, s.assign_op.size() - 1);
         if (target.kind == Expr::Kind::Ident) {
             const std::string v = var(target.ref_id, target.text);
             Val r = expr(*s.expr);
@@ -705,6 +708,7 @@ private:
             case Expr::Kind::Unary: {
                 Val v = expr(*e.right);
                 if (e.op == "!") return tmp(e.type, "!" + v.code);
+                if (e.op == "~") return tmp(e.type, "(~" + v.code + ")");
                 if (e.type && e.type->kind == TK::Float) return tmp(e.type, "-" + v.code);
                 return tmp(e.type, "kr::neg(" + v.code + ")");
             }

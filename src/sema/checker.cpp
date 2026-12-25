@@ -1125,6 +1125,7 @@ private:
                 ConstValue r = eval_const(*e.right, ok);
                 if (!ok) return v;
                 if (e.op == "!") { r.b = !r.b; return r; }
+                if (e.op == "~") { r.i = ~r.i; return r; }
                 if (r.kind == TK::Int) {
                     if (r.i == std::numeric_limits<std::int64_t>::min()) return fail("integer overflow in constant expression");
                     r.i = -r.i;
@@ -1160,7 +1161,14 @@ private:
                 v.kind = TK::Int;
                 std::int64_t out = 0;
                 bool overflow = false;
-                if (op == "+") overflow = kr::add_overflow(l.i, r.i, &out);
+                if (op == "&") out = l.i & r.i;
+                else if (op == "|") out = l.i | r.i;
+                else if (op == "^") out = l.i ^ r.i;
+                else if (op == "<<" || op == ">>") {
+                    if (r.i < 0 || r.i > 63) return fail("shift amount " + std::to_string(r.i) + " is out of range 0..63");
+                    out = op == "<<" ? kr::shl_bits(l.i, r.i) : kr::shr_bits(l.i, r.i);
+                }
+                else if (op == "+") overflow = kr::add_overflow(l.i, r.i, &out);
                 else if (op == "-") overflow = kr::sub_overflow(l.i, r.i, &out);
                 else if (op == "*") overflow = kr::mul_overflow(l.i, r.i, &out);
                 else {
@@ -1593,7 +1601,7 @@ private:
             return;
         }
         TypeP got = expr(*s.expr, want);
-        const std::string op = s.assign_op.substr(0, 1);
+        const std::string op = s.assign_op.substr(0, s.assign_op.size() - 1);
         TypeP result = arith_result(op, want, got, s.span);
         if (!is_error(result) && !is_error(want) && result != want)
             err(s.span, "compound assignment '" + s.assign_op + "' produces " + type_name(result) + " but the target is " + type_name(want));
@@ -1602,8 +1610,18 @@ private:
         ctx->next_slot += 8;
     }
 
+    static bool is_bitwise(const std::string& op) {
+        return op == "&" || op == "|" || op == "^" || op == "<<" || op == ">>";
+    }
     TypeP arith_result(const std::string& op, TypeP l, TypeP r, const Span& sp) {
         if (is_error(l) || is_error(r)) return T.error_t();
+        if (is_bitwise(op)) {
+            if (l->kind == TK::Int && r->kind == TK::Int) return l;
+            err(sp, "operator '" + op + "' requires Int operands, found " + type_name(l) + " and " + type_name(r),
+                l->kind == TK::Bool && r->kind == TK::Bool ? "use 'and', 'or' or '!=' for Bool values"
+                : (l->kind == TK::Float || r->kind == TK::Float) ? "bitwise operators work on Int; convert with int(...)" : "");
+            return T.error_t();
+        }
         if (op == "+" && l->kind == TK::String && r->kind == TK::String) return T.string_t();
         if (l == r && (l->kind == TK::Int || l->kind == TK::Float)) return l;
         if (l == r && l->kind == TK::Param && has_builtin(l, B_Num)) return l;
@@ -1660,6 +1678,10 @@ private:
                 if (is_error(t)) return set(e, t);
                 if (e.op == "!") {
                     if (t->kind != TK::Bool) { err(e.span, "operator '!' requires Bool, found " + type_name(t)); return set(e, T.error_t()); }
+                    return set(e, t);
+                }
+                if (e.op == "~") {
+                    if (t->kind != TK::Int) { err(e.span, "operator '~' requires Int, found " + type_name(t)); return set(e, T.error_t()); }
                     return set(e, t);
                 }
                 if (!numeric_like(t)) { err(e.span, "operator '-' requires Int or Float, found " + type_name(t)); return set(e, T.error_t()); }

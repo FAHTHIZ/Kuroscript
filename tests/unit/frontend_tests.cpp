@@ -152,6 +152,12 @@ print(twice(Sq { s: 2.0 }))
     {"? propagates a Result error", "enum Result<T, E> { Ok(T), Err(E) }\nfn f() -> Result<Int, String> { return Result.Ok(1) }\nfn g() -> Result<Int, String> { return Result.Ok(f()? + 1) }\nprint(g())\n", {}, true},
     {"? needs a matching error type", "enum Result<T, E> { Ok(T), Err(E) }\nfn f() -> Result<Int, String> { return Result.Ok(1) }\nfn g() -> Result<Int, Bool> { return Result.Ok(f()?) }\n",
      {"cannot propagate an error of type String"}, false},
+    {"bitwise operators bind tighter than comparisons", "print(5 & 1 == 1)\nprint(1 + 2 << 1)\n", {}, true},
+    {">>= is two adjacent tokens", "var x = 64\nx >>= 2\nx <<= 1\nx |= 1\nx &= 7\nx ^= 2\nprint(x)\n", {}, true},
+    {"nested generic arguments still close", "struct B<T> { v: T }\nlet b: B<B<Int>> = B { v: B { v: 1 } }\nprint(b.v.v)\n", {}, true},
+    {"bitwise operators reject Bool", "print(true & false)\n", {"operator '&' requires Int operands", "use 'and'"}, false},
+    {"~ rejects Float", "print(~1.5)\n", {"operator '~' requires Int"}, false},
+    {"constant shift out of range", "const X = 1 << 64\n", {"shift amount 64 is out of range 0..63"}, false},
     {"generic unit variant infers from sibling payload", "enum T<A> { L, B(T<A>, A, T<A>) }\nlet t = T.B(T.L, 1, T.L)\nprint(t)\n", {}, true},
     {"generic unit variant infers from expected type", "enum T<A> { L, B(T<A>, A, T<A>) }\nfn f(x: Int) -> T<Int> { return T.B(T.L, x, T.L) }\nprint(f(2))\n", {}, true},
 };

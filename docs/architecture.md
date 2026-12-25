@@ -93,7 +93,7 @@ Generics are definition-checked against opaque type parameters and their bounds.
 
 ### 4. Bytecode path
 
-The bytecode format is currently **version 4**. The loader accepts versions 2 through 4; version 1 from the original prototype is not supported. The format includes typed constants, functions, paths, type information, source files and test entries.
+The bytecode format is currently **version 5** (v5 added the bitwise opcodes). The loader accepts versions 2 through 5; version 1 from the original prototype is not supported. The format includes typed constants, functions, paths, type information, source files and test entries.
 
 Deserialization validates format structure and input sizes. The structural verifier checks opcode/operand ranges, control-flow targets, stack-height consistency and call arity, and computes maximum stack requirements. The VM also applies configured frame/local/stack limits. These are compiler/runtime integrity checks—not an OS sandbox, capability system or security boundary for running hostile programs.
 

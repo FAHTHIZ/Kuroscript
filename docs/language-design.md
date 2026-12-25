@@ -138,7 +138,7 @@ See [research-notes.md](research-notes.md) for references and detailed trade-off
 3. **Modules/packages:** define package identity, visibility, dependency constraints, lockfile schema, workspaces, source layout and offline behavior.
 4. **Intermediate representation:** define a typed/control-flow IR with explicit evaluation order, source maps, verifier invariants and optimization pass contracts.
 5. **Native backend:** compare the current C++ emitter, LLVM and Cranelift using real build time, runtime, binary size, debug quality and target coverage.
-6. **Bytecode distribution:** decide whether `.kbc` is a stable public artifact or a versioned implementation detail. Current bytecode v4 accepts v2-v4 but is not yet a long-term compatibility promise.
+6. **Bytecode distribution:** decide whether `.kbc` is a stable public artifact or a versioned implementation detail. Current bytecode v5 accepts v2-v5 but is not yet a long-term compatibility promise.
 7. **Unicode:** specify UTF-8 validity, code-point vs grapheme operations, normalization and byte APIs.
 8. **Concurrency/memory:** define thread-safety and atomic reference-count behavior before sharing values between tasks.
 9. **ABI/FFI:** define type layout, ownership transfer, errors, callbacks, symbol naming and version compatibility before advertising native interoperability.

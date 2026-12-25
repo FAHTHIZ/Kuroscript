@@ -13,9 +13,9 @@ enum class Tok {
     // punctuation
     LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Dot, DotDot, DotDotEq,
     Colon, Semicolon, Arrow, FatArrow, Question, QuestionQuestion,
-    Plus, Minus, Star, Slash, Percent, Bang, Amp,
+    Plus, Minus, Star, Slash, Percent, Bang, Amp, Pipe, Caret, Tilde, Shl,
     Eq, EqEq, BangEq, Lt, LtEq, Gt, GtEq,
-    PlusEq, MinusEq, StarEq, SlashEq, PercentEq,
+    PlusEq, MinusEq, StarEq, SlashEq, PercentEq, AmpEq, PipeEq, CaretEq, ShlEq,
     // literals
     Ident, Int, IntMinMagnitude, Float, String, InterpString,
     // keywords

@@ -94,6 +94,10 @@ std::int64_t div_i(std::int64_t a, std::int64_t b) {
     if (b == -1 && a == std::numeric_limits<std::int64_t>::min()) fail("integer overflow in division");
     return a / b;
 }
+std::int64_t shift_amount(std::int64_t n) {
+    if (n < 0 || n > 63) fail("shift amount " + std::to_string(n) + " is out of range 0..63");
+    return n;
+}
 std::int64_t mod_i(std::int64_t a, std::int64_t b) {
     if (b == 0) fail("division by zero in remainder");
     if (b == -1) return 0;
@@ -280,6 +284,12 @@ void VM::execute(std::size_t stop) {
                 case Op::DivI: { const auto r = div_i(int_of(sp[-2]), int_of(sp[-1])); --sp; sp[-1].set_int(r); break; }
                 case Op::ModI: { const auto r = mod_i(int_of(sp[-2]), int_of(sp[-1])); --sp; sp[-1].set_int(r); break; }
                 case Op::NegI: sp[-1].set_int(neg_i(int_of(sp[-1]))); break;
+                case Op::BitAnd: { const auto r = int_of(sp[-2]) & int_of(sp[-1]); --sp; sp[-1].set_int(r); break; }
+                case Op::BitOr: { const auto r = int_of(sp[-2]) | int_of(sp[-1]); --sp; sp[-1].set_int(r); break; }
+                case Op::BitXor: { const auto r = int_of(sp[-2]) ^ int_of(sp[-1]); --sp; sp[-1].set_int(r); break; }
+                case Op::BitNot: sp[-1].set_int(~int_of(sp[-1])); break;
+                case Op::Shl: { const auto r = kr::shl_bits(int_of(sp[-2]), shift_amount(int_of(sp[-1]))); --sp; sp[-1].set_int(r); break; }
+                case Op::Shr: { const auto r = kr::shr_bits(int_of(sp[-2]), shift_amount(int_of(sp[-1]))); --sp; sp[-1].set_int(r); break; }
                 case Op::AddF: { const double r = float_of(sp[-2]) + float_of(sp[-1]); --sp; sp[-1] = Value::number(r); break; }
                 case Op::SubF: { const double r = float_of(sp[-2]) - float_of(sp[-1]); --sp; sp[-1] = Value::number(r); break; }
                 case Op::MulF: { const double r = float_of(sp[-2]) * float_of(sp[-1]); --sp; sp[-1] = Value::number(r); break; }

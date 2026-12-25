@@ -21,6 +21,8 @@ const char* tok_name(Tok t) {
         case Tok::Question: return "'?'"; case Tok::QuestionQuestion: return "'?""?'";
         case Tok::Plus: return "'+'"; case Tok::Minus: return "'-'"; case Tok::Star: return "'*'";
         case Tok::Slash: return "'/'"; case Tok::Percent: return "'%'"; case Tok::Bang: return "'!'"; case Tok::Amp: return "'&'";
+        case Tok::Pipe: return "'|'"; case Tok::Caret: return "'^'"; case Tok::Tilde: return "'~'"; case Tok::Shl: return "'<<'";
+        case Tok::AmpEq: return "'&='"; case Tok::PipeEq: return "'|='"; case Tok::CaretEq: return "'^='"; case Tok::ShlEq: return "'<<='";
         case Tok::Eq: return "'='"; case Tok::EqEq: return "'=='"; case Tok::BangEq: return "'!='";
         case Tok::Lt: return "'<'"; case Tok::LtEq: return "'<='"; case Tok::Gt: return "'>'"; case Tok::GtEq: return "'>='";
         case Tok::PlusEq: return "'+='"; case Tok::MinusEq: return "'-='"; case Tok::StarEq: return "'*='";
@@ -235,12 +237,18 @@ private:
             case '/': add(match('=') ? Tok::SlashEq : Tok::Slash); return;
             case '%': add(match('=') ? Tok::PercentEq : Tok::Percent); return;
             case '!': add(match('=') ? Tok::BangEq : Tok::Bang); return;
-            case '&': add(Tok::Amp); return;
+            case '&': add(match('=') ? Tok::AmpEq : Tok::Amp); return;
+            case '|': add(match('=') ? Tok::PipeEq : Tok::Pipe); return;
+            case '^': add(match('=') ? Tok::CaretEq : Tok::Caret); return;
+            case '~': add(Tok::Tilde); return;
             case '=':
                 if (match('>')) add(Tok::FatArrow);
                 else add(match('=') ? Tok::EqEq : Tok::Eq);
                 return;
-            case '<': add(match('=') ? Tok::LtEq : Tok::Lt); return;
+            case '<':
+                if (match('<')) add(match('=') ? Tok::ShlEq : Tok::Shl);
+                else add(match('=') ? Tok::LtEq : Tok::Lt);
+                return;
             case '>': add(match('=') ? Tok::GtEq : Tok::Gt); return;
             case '"': string(); return;
             default: break;

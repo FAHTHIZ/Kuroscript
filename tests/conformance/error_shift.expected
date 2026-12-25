@@ -1,0 +1,4 @@
+--- stderr
+runtime error: shift amount 64 is out of range 0..63
+  at <script> (error_shift.kuro:3)
+--- exit 1

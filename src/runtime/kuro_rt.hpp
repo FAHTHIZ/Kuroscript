@@ -91,6 +91,12 @@ inline Int mod(Int a, Int b) {
     if (b == -1) return 0;
     return a % b;
 }
+inline Int shift_amount(Int n) {
+    if (n < 0 || n > 63) fail("shift amount " + std::to_string(n) + " is out of range 0..63");
+    return n;
+}
+inline Int shl(Int a, Int n) { return shl_bits(a, shift_amount(n)); }
+inline Int shr(Int a, Int n) { return shr_bits(a, shift_amount(n)); }
 inline Int neg(Int a) {
     if (a == (std::numeric_limits<Int>::min)()) fail("integer overflow in negation");
     return -a;

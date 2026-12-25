@@ -327,6 +327,11 @@ private:
         if (op == "-") return f ? Op::SubF : Op::SubI;
         if (op == "*") return f ? Op::MulF : Op::MulI;
         if (op == "/") return f ? Op::DivF : Op::DivI;
+        if (op == "&") return Op::BitAnd;
+        if (op == "|") return Op::BitOr;
+        if (op == "^") return Op::BitXor;
+        if (op == "<<") return Op::Shl;
+        if (op == ">>") return Op::Shr;
         return f ? Op::ModF : Op::ModI;
     }
 
@@ -344,7 +349,7 @@ private:
             if (compound) {
                 emit(Op::Load, target.ref_id);
                 expr(*s.expr);
-                emit(arith(s.assign_op.substr(0, 1), target.type));
+                emit(arith(s.assign_op.substr(0, s.assign_op.size() - 1), target.type));
             } else {
                 expr(*s.expr);
             }
@@ -356,7 +361,7 @@ private:
         if (compound) {
             emit(Op::PlaceGet, p);
             expr(*s.expr);
-            emit(arith(s.assign_op.substr(0, 1), target.type));
+            emit(arith(s.assign_op.substr(0, s.assign_op.size() - 1), target.type));
         } else {
             expr(*s.expr);
         }
@@ -391,6 +396,7 @@ private:
             case Expr::Kind::Unary:
                 expr(*e.right);
                 if (e.op == "!") emit(Op::Not);
+                else if (e.op == "~") emit(Op::BitNot);
                 else emit(e.type && e.type->kind == TK::Float ? Op::NegF : Op::NegI);
                 return;
             case Expr::Kind::Binary: {

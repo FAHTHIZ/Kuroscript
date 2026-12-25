@@ -1,4 +1,4 @@
-// Kuro bytecode (format version 3): a typed, stack-based instruction set.
+// Kuro bytecode (format version 5): a typed, stack-based instruction set.
 //
 // Every instruction has up to three 32-bit operands. Locals live in per-frame slots; the
 // operand stack holds temporaries. Mutation of nested storage (a.b[i].c = v, xs.push(1))
@@ -12,7 +12,7 @@
 
 namespace kuro::bc {
 
-constexpr std::uint32_t kVersion = 4;    // v4: functions list their `var` parameter slots
+constexpr std::uint32_t kVersion = 5;    // v5: bitwise opcodes; v4: functions list their `var` parameter slots
 constexpr std::uint32_t kMinVersion = 2; // v3 only added instructions
 
 #define KURO_OPCODES(X)                                                        \
@@ -68,7 +68,9 @@ constexpr std::uint32_t kMinVersion = 2; // v3 only added instructions
     X(LeI, 0)                                                                  \
     X(GtI, 0)                                                                  \
     X(GeI, 0)                                                                  \
-    X(IndexLocal, 1)   /* a=slot: push slots[a][pop] without copying slots[a] */
+    X(IndexLocal, 1)   /* a=slot: push slots[a][pop] without copying slots[a] */ \
+    X(BitAnd, 0) X(BitOr, 0) X(BitXor, 0) X(BitNot, 0)                          \
+    X(Shl, 0) X(Shr, 0) /* Int; the amount must be in 0..63                 */
 
 enum class Op : std::uint8_t {
 #define KURO_ENUM(name, n) name,

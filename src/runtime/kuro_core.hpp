@@ -32,6 +32,15 @@ inline bool sub_overflow(std::int64_t a, std::int64_t b, std::int64_t* out) {
     *out = a - b; return false;
 #endif
 }
+// Bit shifts on Int. The amount must be in 0..63 (callers check). `<<` drops bits shifted out
+// past bit 63; `>>` is arithmetic (copies the sign bit).
+inline std::int64_t shl_bits(std::int64_t a, std::int64_t n) {
+    return static_cast<std::int64_t>(static_cast<std::uint64_t>(a) << n);
+}
+inline std::int64_t shr_bits(std::int64_t a, std::int64_t n) {
+    return a < 0 ? ~static_cast<std::int64_t>(static_cast<std::uint64_t>(~a) >> n)
+                 : static_cast<std::int64_t>(static_cast<std::uint64_t>(a) >> n);
+}
 inline bool mul_overflow(std::int64_t a, std::int64_t b, std::int64_t* out) {
 #if defined(__GNUC__) || defined(__clang__)
     return __builtin_mul_overflow(a, b, out);

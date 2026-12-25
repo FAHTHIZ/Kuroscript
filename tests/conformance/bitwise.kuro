@@ -1,0 +1,38 @@
+// Bitwise operators on Int: & | ^ ~ << >> and their compound assignments.
+const MASK = (1 << 8) - 1
+const HIGH = ~0 << 60
+
+fn popcount(x: Int) -> Int {
+    var n = 0
+    var v = x
+    while v != 0 {
+        v &= v - 1
+        n += 1
+    }
+    return n
+}
+
+print("{12 & 10} {12 | 10} {12 ^ 10} {~5}")
+print("{1 << 62} {-16 >> 2} {-1 >> 63} {255 >> 4}")
+print("{MASK} {HIGH}")
+print("{popcount(255)} {popcount(1 << 40 | 7)}")
+var flags = 0
+flags |= 1 << 3
+flags ^= 1
+flags <<= 2
+flags >>= 1
+print(flags)
+print("{5 & 1 == 1} {1 + 2 << 1}")
+let boxes: [Result<Int, String>] = [Ok(1)]
+print(boxes)
+var xs = [1, 2, 3]
+xs[0] |= 8
+print(xs)
+
+// Nested generic arguments still close with two '>' tokens.
+struct Box<T> {
+    v: T
+}
+
+let bb: Box<Box<Int>> = Box { v: Box { v: 1 << 4 } }
+print(bb.v.v >> 2)

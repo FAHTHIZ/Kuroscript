@@ -323,10 +323,11 @@ bool verify(Module& m, std::string& error) {
                 case Op::Concat: case Op::Eq: case Op::Ne: case Op::Lt: case Op::Le: case Op::Gt: case Op::Ge:
                 case Op::Index:
                 case Op::EqI: case Op::NeI: case Op::LtI: case Op::LeI: case Op::GtI: case Op::GeI:
+                case Op::BitAnd: case Op::BitOr: case Op::BitXor: case Op::Shl: case Op::Shr:
                     pop = 2; push = 1; break;
                 case Op::IndexLocal: if (!slot_ok(in.a)) return fail(&f, pc, "slot out of range");
                     pop = 1; push = 1; break;
-                case Op::NegI: case Op::NegF: case Op::Not: case Op::IsNull: case Op::EnumTag: case Op::Len: case Op::ToStr:
+                case Op::NegI: case Op::NegF: case Op::BitNot: case Op::Not: case Op::IsNull: case Op::EnumTag: case Op::Len: case Op::ToStr:
                     pop = 1; push = 1; break;
                 case Op::GetField: case Op::EnumField:
                     if (in.a < 0) return fail(&f, pc, "negative field index");
