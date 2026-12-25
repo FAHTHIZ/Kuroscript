@@ -116,7 +116,8 @@ def main() -> int:
         init = c.request("initialize", {"processId": None, "rootUri": root.as_uri(), "capabilities": {}})
         caps = init["result"]["capabilities"]
         for cap in ["hoverProvider", "definitionProvider", "referencesProvider", "renameProvider", "completionProvider",
-                    "signatureHelpProvider", "documentSymbolProvider", "documentFormattingProvider", "codeActionProvider"]:
+                    "signatureHelpProvider", "documentSymbolProvider", "documentFormattingProvider", "codeActionProvider",
+                    "inlayHintProvider"]:
             require(cap in caps, f"missing capability {cap}")
         c.notify("initialized", {})
         c.notify("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "kuro", "version": 1, "text": MAIN}})
@@ -209,6 +210,17 @@ def main() -> int:
         require("let unused: Int" in h["result"]["contents"]["value"], "incremental sync broke the document")
 
         # document symbols with children
+        # inlay hints: inferred types after unannotated bindings, positioned after the name
+        r = c.request("textDocument/inlayHint", {"textDocument": {"uri": uri},
+                                                 "range": {"start": {"line": 0, "character": 0}, "end": {"line": 100, "character": 0}}})
+        hints = {(h["position"]["line"], h["position"]["character"]): h["label"] for h in r["result"]}
+        require(hints.get((pos(MAIN, "origin =")["line"], pos(MAIN, "origin =")["character"] + 6)) == ": Point", f"inlay hints: {r}")
+        require(hints.get((pos(MAIN, "big =")["line"], pos(MAIN, "big =")["character"] + 3)) == ": Point", f"inlay hints: {r}")
+        require(hints.get((pos(MAIN, "unused =")["line"], pos(MAIN, "unused =")["character"] + 6)) == ": Int", f"inlay hints: {r}")
+        r = c.request("textDocument/inlayHint", {"textDocument": {"uri": uri},
+                                                 "range": {"start": {"line": 0, "character": 0}, "end": {"line": 2, "character": 0}}})
+        require(r["result"] == [], f"inlay hints outside the range: {r}")
+
         r = c.request("textDocument/documentSymbol", {"textDocument": {"uri": uri}})
         names = {s["name"]: s for s in r["result"]}
         require({"Point", "scale"} <= set(names), f"bad symbols: {list(names)}")

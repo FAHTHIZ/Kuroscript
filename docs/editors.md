@@ -14,6 +14,7 @@ type checker that `kuro check` uses; nothing is a keyword list.
 | Signature help | Active parameter tracked through nested calls. |
 | Document symbols | Structs/enums with their fields, variants and methods. |
 | Formatting | Same engine as `kuro fmt`. |
+| Inlay hints | Inferred types after `let`/`var`, `for` and pattern bindings that have no annotation (`let big: Point = ...`). Shown only while the open text type-checks, so a stale analysis never misplaces them. |
 | Quick fixes | Rename unused variable to `_x`, change `let` to `var`, add missing import, apply "did you mean". |
 
 ## Setup

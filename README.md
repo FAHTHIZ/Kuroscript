@@ -134,7 +134,7 @@ kuro build                         # native executable in target/
 | `kuro fmt [--check] .` | Format source files |
 | `kuro doc file.kuro [--html]` | API docs from `///` comments |
 | `kuro repl` | Interactive session (`:help` for commands) |
-| `kuro lsp` | Language server: diagnostics, hover, completion, rename, quick fixes |
+| `kuro lsp` | Language server: diagnostics, hover, completion, rename, inlay hints, quick fixes |
 | `kuro doctor` | Check the C++ compiler, both backends and the project |
 | `kuro new <dir>` | Scaffold a project |
 | `kuro compile` / `disasm` / `emit-cpp` | Write `.kbc` bytecode, disassemble it, or show generated C++ |

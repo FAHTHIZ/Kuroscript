@@ -56,8 +56,8 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [ ] Package manager with lockfile, checksums, caching, version resolution, and offline support.
 - [ ] Formatter, linter, test runner, coverage, documentation generator, and toolchain doctor.
   (Done: formatter, lints, test runner, `kuro doc` with Markdown/HTML output, `kuro doctor`, REPL. Open: coverage.)
-- [x] Core language server with completion, diagnostics, navigation, rename, formatting and quick fixes.
-- [ ] Workspace-wide symbol/reference index, robust file watching/rename/delete handling, semantic tokens, inlay hints and background incremental analysis.
+- [x] Core language server with completion, diagnostics, navigation, rename, formatting, quick fixes and inlay hints.
+- [ ] Workspace-wide symbol/reference index, robust file watching/rename/delete handling, semantic tokens and background incremental analysis.
 - [ ] Debug adapter, profiler, benchmark harness, and crash reports.
 - [ ] Editor extensions and templates.
 

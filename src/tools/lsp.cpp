@@ -286,6 +286,7 @@ private:
         if (method == "textDocument/documentSymbol") { result = document_symbols(*doc); return true; }
         if (method == "textDocument/formatting") { result = formatting(*doc); return true; }
         if (method == "textDocument/codeAction") { result = code_actions(*doc, params); return true; }
+        if (method == "textDocument/inlayHint") { result = inlay_hints(*doc, params.get("range")); return true; }
         return false;
     }
 
@@ -315,6 +316,7 @@ private:
         caps.set("signatureHelpProvider", std::move(sig));
         caps.set("documentSymbolProvider", true);
         caps.set("documentFormattingProvider", true);
+        caps.set("inlayHintProvider", true);
         Value ca = Value::object();
         Value kinds = Value::array();
         kinds.push("quickfix");
@@ -867,6 +869,46 @@ private:
                 if (P.defs[static_cast<std::size_t>(k)].span.file == 0) kids.push(make(k));
             v.set("children", std::move(kids));
             list.push(std::move(v));
+        }
+        return list;
+    }
+
+    // Inferred types of `let`/`var`/`for`/pattern bindings written without an annotation, shown
+    // after the name (`let big: Point = ...`). Only for a snapshot of the current text, since a
+    // stale one would put hints in the wrong places.
+    Value inlay_hints(Document& doc, const Value& range_v) {
+        Value list = Value::array();
+        if (!doc.semantic) return list;
+        const Compilation& c = *doc.semantic;
+        const std::string& text = c.sources.get(0).text;
+        if (text != doc.text) return list;
+        int first = 1, last = 1 << 30;
+        if (range_v.is_object()) {
+            first = range_v.get("start").get("line").as_int() + 1;
+            last = range_v.get("end").get("line").as_int() + 1;
+        }
+        const Program& P = *c.program;
+        std::set<std::pair<int, int>> seen; // generic bodies are checked once per instance
+        std::vector<std::size_t> line_starts{0};
+        for (std::size_t k = 0; k < text.size(); ++k) if (text[k] == '\n') line_starts.push_back(k + 1);
+        for (const SymbolDef& d : P.defs) {
+            if (d.kind != SymKind::Local || d.span.file != 0 || d.span.line < first || d.span.line > last) continue;
+            if (d.name.empty() || d.name == "_" || !seen.insert({d.span.line, d.span.col}).second) continue;
+            const std::string prefix = (d.detail.rfind("var ", 0) == 0 ? "var " : "let ") + d.name + ": ";
+            if (d.detail.rfind(prefix, 0) != 0) continue;
+            const std::string type = d.detail.substr(prefix.size());
+            if (type.empty() || type.find("<error>") != std::string::npos) continue;
+            if (static_cast<std::size_t>(d.span.line) > line_starts.size()) continue;
+            std::size_t at = line_starts[static_cast<std::size_t>(d.span.line - 1)] + static_cast<std::size_t>(d.span.col - 1 + d.span.len);
+            if (at > text.size() || text.compare(at - static_cast<std::size_t>(d.span.len), static_cast<std::size_t>(d.span.len), d.name) != 0) continue;
+            std::size_t k = at;
+            while (k < text.size() && (text[k] == ' ' || text[k] == '\t')) ++k;
+            if (k < text.size() && text[k] == ':') continue; // annotated, or a struct pattern's `field: pattern`
+            Value h = Value::object();
+            h.set("position", position(text, d.span.line, d.span.col + d.span.len));
+            h.set("label", ": " + type);
+            h.set("kind", 1); // InlayHintKind.Type
+            list.push(std::move(h));
         }
         return list;
     }
