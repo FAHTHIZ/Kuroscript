@@ -189,8 +189,12 @@ struct ImplDecl {
     std::vector<GenericParam> where_clauses;
     std::vector<std::unique_ptr<FnDecl>> methods;
 };
-// `trait Name { fn required(self) -> T; fn provided(self) -> T { ... } }`
-struct TraitDecl { std::string name; Span name_span; std::vector<std::unique_ptr<FnDecl>> methods; std::string doc; int index = -1; };
+// `trait Name: Super + Eq { fn required(self) -> T; fn provided(self) -> T { ... } }`
+// `supers` are the supertraits: every implementing type must implement them too.
+struct TraitDecl {
+    std::string name; Span name_span; std::vector<std::unique_ptr<FnDecl>> methods; std::string doc; int index = -1;
+    std::vector<std::string> supers; std::vector<Span> super_spans;
+};
 struct ConstDecl { std::string name; Span name_span; TypeExprP type; ExprP value; std::string doc; int index = -1; };
 struct TestDecl { std::string name; Span span; Block body; int index = -1; int num_slots = 0; };
 struct ImportDecl { std::string path; Span span; };

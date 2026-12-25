@@ -345,6 +345,12 @@ private:
         auto d = std::make_unique<TraitDecl>();
         const Token& name = expect(Tok::Ident, "expected a trait name after 'trait'");
         d->name = name.text; d->name_span = name.span; d->doc = doc;
+        if (match(Tok::Colon)) {
+            do {
+                const Token& b = expect(Tok::Ident, "expected a supertrait name after ':'");
+                d->supers.push_back(b.text); d->super_spans.push_back(b.span);
+            } while (match(Tok::Plus));
+        }
         expect(Tok::LBrace, "expected '{' after trait name");
         skip_semicolons();
         while (!check(Tok::RBrace) && !check(Tok::Eof)) {

@@ -1,0 +1,111 @@
+// Supertraits: a bound brings its supertraits' methods, provided methods use them on self,
+// and generic impls chain through where clauses; identical on both backends.
+
+trait Named {
+    fn name(self) -> String
+}
+
+trait Greeter: Named {
+    fn greeting(self) -> String
+    fn greet(self) -> String { return "{self.greeting()}, {self.name()}" }
+}
+
+trait Loud: Greeter + Eq {
+    fn shout(self) -> String { return self.greet().upper() + "!" }
+}
+
+trait Zero {
+    fn zero() -> Self
+}
+
+trait Counter: Zero + Add {}
+
+struct Person {
+    first: String
+}
+
+enum Robot {
+    Unit(Int)
+}
+
+impl Named for Person {
+    fn name(self) -> String { return self.first }
+}
+
+impl Greeter for Person {
+    fn greeting(self) -> String { return "hello" }
+}
+
+impl Loud for Person {}
+
+impl Named for Robot {
+    fn name(self) -> String {
+        return match self {
+            Robot.Unit(n) => "unit {n}",
+        }
+    }
+}
+
+impl Greeter for Robot {
+    fn greeting(self) -> String { return "beep" }
+}
+
+impl Named for Int {
+    fn name(self) -> String { return "number {self}" }
+}
+
+impl Zero for Int {
+    fn zero() -> Int { return 0 }
+}
+
+impl Counter for Int {}
+
+struct Box<T> {
+    item: T
+}
+
+impl Named for Box where T: Named {
+    fn name(self) -> String { return "box of {self.item.name()}" }
+}
+
+impl Greeter for Box where T: Greeter {
+    fn greeting(self) -> String { return self.item.greeting() }
+}
+
+fn introduce<T: Greeter>(x: T) -> String {
+    return "{x.name()} says {x.greet()}"
+}
+
+fn label<T: Named>(x: T) -> String {
+    return "<{x.name()}>"
+}
+
+// A Greeter bound satisfies a Named bound.
+fn label_greeter<T: Greeter>(x: T) -> String {
+    return label(x)
+}
+
+fn same_and_loud<T: Loud>(a: T, b: T) -> String {
+    if a == b {
+        return a.shout()
+    }
+    return "{a.name()} / {b.name()}"
+}
+
+fn sum<T: Counter>(xs: [T]) -> T {
+    var acc = T.zero()
+    for x in xs {
+        acc += x
+    }
+    return acc
+}
+
+let p = Person { first: "ada" }
+print(introduce(p))
+print(introduce(Robot.Unit(7)))
+print(same_and_loud(p, p))
+print(same_and_loud(p, Person { first: "bob" }))
+print(introduce(Box { item: Robot.Unit(3) }))
+print(label_greeter(Box { item: p }))
+print(label(5))
+print(sum([1, 2, 3, 4]))

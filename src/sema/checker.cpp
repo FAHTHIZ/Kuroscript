@@ -295,10 +295,15 @@ private:
         std::string name; bool has_self = false, self_mut = false;
         std::vector<TypeP> params; TypeP ret = nullptr; FnDecl* decl = nullptr; int def = -1; int provided = -1;
     };
-    struct TraitData { std::string name; TraitDecl* decl = nullptr; TypeP self_param = nullptr; std::vector<TraitMethod> methods; int def = -1; };
+    // `supers`: every supertrait, direct or inherited (never the trait itself); `super_builtin`:
+    // the built-in traits among them, as bits (Ord also brings Eq and Show).
+    struct TraitData {
+        std::string name; TraitDecl* decl = nullptr; TypeP self_param = nullptr; std::vector<TraitMethod> methods; int def = -1;
+        std::vector<int> supers; unsigned super_builtin = 0;
+    };
     std::vector<TraitData> traits_;
     std::unordered_map<std::string, int> trait_index;
-    struct TraitImpl { int trait = -1; TypeP target = nullptr; int origin = -1; bool origin_enum = false; std::vector<TypeP> params; };
+    struct TraitImpl { int trait = -1; TypeP target = nullptr; int origin = -1; bool origin_enum = false; std::vector<TypeP> params; ImplDecl* decl = nullptr; };
     std::vector<TraitImpl> impls_;
 
     int struct_def_of(int sid) const {
@@ -384,7 +389,9 @@ private:
                 const int idx = static_cast<int>(traits_.size());
                 t->index = idx;
                 TraitData d; d.name = t->name; d.decl = t.get();
-                d.def = add_def(t->name, SymKind::Trait, "trait " + t->name, t->name_span, t->doc);
+                std::string detail = "trait " + t->name;
+                for (std::size_t k = 0; k < t->supers.size(); ++k) detail += (k ? " + " : ": ") + t->supers[k];
+                d.def = add_def(t->name, SymKind::Trait, detail, t->name_span, t->doc);
                 TParam self; self.name = "Self"; self.traits.push_back(idx);
                 tparams_.push_back(self);
                 d.self_param = T.param(static_cast<int>(tparams_.size()) - 1, "Self");
@@ -394,6 +401,7 @@ private:
                 P.traits.push_back(std::move(info));
             }
         }
+        resolve_supertraits();
         for (auto& m : P.modules) {
             for (auto& s : m->structs) {
                 if (struct_index.count(s->name) || enum_index.count(s->name) || trait_index.count(s->name) ||
@@ -436,6 +444,99 @@ private:
     }
 
     // ---- type parameters and bounds
+    // Resolves `trait A: B + Eq` into each trait's transitive supertraits, rejecting unknown
+    // names, repeats and cycles. The trait's `Self` gets the supertraits as bounds, so provided
+    // methods can call their methods and operators.
+    void resolve_supertraits() {
+        const std::size_t n = traits_.size();
+        std::vector<std::vector<int>> direct(n);
+        std::vector<unsigned> bits(n, 0);
+        for (std::size_t i = 0; i < n; ++i) {
+            const TraitDecl* t = traits_[i].decl;
+            for (std::size_t k = 0; k < t->supers.size(); ++k) {
+                const std::string& b = t->supers[k];
+                const Span sp = t->super_spans[k];
+                if (unsigned bb = builtin_trait_bits(b)) { bits[i] |= bb; continue; }
+                auto it = trait_index.find(b);
+                if (it == trait_index.end()) {
+                    // Runs before structs and enums are collected, so look their names up directly.
+                    bool is_type = is_primitive_name(b);
+                    for (auto& m : P.modules) {
+                        for (auto& st : m->structs) is_type = is_type || st->name == b;
+                        for (auto& en : m->enums) is_type = is_type || en->name == b;
+                    }
+                    err(sp, "unknown trait '" + b + "'", is_type ? "'" + b + "' is a type; supertraits name traits such as Eq, Show, or a declared trait"
+                                                                 : "built-in traits are Eq, Ord, Num, Key, and Show");
+                    continue;
+                }
+                use(sp, traits_[static_cast<std::size_t>(it->second)].def);
+                if (it->second == static_cast<int>(i)) { err(sp, "trait '" + b + "' cannot be its own supertrait"); continue; }
+                if (std::find(direct[i].begin(), direct[i].end(), it->second) != direct[i].end()) {
+                    err(sp, "supertrait '" + b + "' is listed twice"); continue;
+                }
+                direct[i].push_back(it->second);
+            }
+        }
+        // Depth-first closure; a trait reached again while on the current path is a cycle.
+        std::vector<int> state(n, 0); // 0 unvisited, 1 on the path, 2 done
+        std::vector<int> path;
+        std::function<void(int)> visit = [&](int i) {
+            state[static_cast<std::size_t>(i)] = 1;
+            path.push_back(i);
+            TraitData& td = traits_[static_cast<std::size_t>(i)];
+            td.super_builtin |= bits[static_cast<std::size_t>(i)];
+            auto add = [&td, i](int x) { if (x != i && std::find(td.supers.begin(), td.supers.end(), x) == td.supers.end()) td.supers.push_back(x); };
+            for (std::size_t k = 0; k < direct[static_cast<std::size_t>(i)].size(); ++k) {
+                const int s2 = direct[static_cast<std::size_t>(i)][k];
+                if (state[static_cast<std::size_t>(s2)] == 1) {
+                    std::string chain;
+                    auto from = std::find(path.begin(), path.end(), s2);
+                    for (auto p = from; p != path.end(); ++p) chain += traits_[static_cast<std::size_t>(*p)].name + " -> ";
+                    chain += traits_[static_cast<std::size_t>(s2)].name;
+                    const TraitDecl* t = td.decl;
+                    std::size_t at = 0;
+                    for (std::size_t q = 0; q < t->supers.size(); ++q) if (t->supers[q] == traits_[static_cast<std::size_t>(s2)].name) { at = q; break; }
+                    err(t->super_spans[at], "supertraits form a cycle: " + chain, "remove one of the supertraits in the cycle");
+                    continue;
+                }
+                if (state[static_cast<std::size_t>(s2)] == 0) visit(s2);
+                const TraitData& sd = traits_[static_cast<std::size_t>(s2)];
+                add(s2);
+                for (int x : sd.supers) add(x);
+                td.super_builtin |= sd.super_builtin;
+            }
+            path.pop_back();
+            state[static_cast<std::size_t>(i)] = 2;
+        };
+        for (std::size_t i = 0; i < n; ++i) if (state[i] == 0) visit(static_cast<int>(i));
+        for (auto& td : traits_) {
+            TParam& self = tparams_[static_cast<std::size_t>(td.self_param->decl)];
+            self.builtin |= td.super_builtin;
+            for (int x : td.supers) if (std::find(self.traits.begin(), self.traits.end(), x) == self.traits.end()) self.traits.push_back(x);
+        }
+    }
+    // `impl A for X` needs X to implement every supertrait of A (checked once all impls are known).
+    void check_supertrait_impls() {
+        static const std::pair<unsigned, const char*> names[] = {{B_Num, "Num"}, {B_Ord, "Ord"}, {B_Key, "Key"}, {B_Eq, "Eq"}, {B_Show, "Show"}};
+        for (std::size_t k = 0; k < impls_.size(); ++k) {
+            const TraitImpl im = impls_[k];
+            if (!im.decl) continue;
+            const TraitData& td = traits_[static_cast<std::size_t>(im.trait)];
+            for (const auto& [bit, name] : names) {
+                if ((td.super_builtin & bit) && !has_builtin(im.target, bit)) {
+                    err(im.decl->name_span, "'" + im.decl->type_name + "' implements '" + td.name + "' but not its supertrait '" + name + "'",
+                        bound_help(name));
+                    break;
+                }
+            }
+            for (int sup : td.supers) {
+                if (implements(im.target, sup)) continue;
+                const std::string& sn = traits_[static_cast<std::size_t>(sup)].name;
+                err(im.decl->name_span, "'" + im.decl->type_name + "' implements '" + td.name + "' but not its supertrait '" + sn + "'",
+                    "add: impl " + sn + " for " + im.decl->type_name + " { ... }");
+            }
+        }
+    }
     static unsigned builtin_trait_bits(const std::string& n) {
         if (n == "Eq") return B_Eq;
         if (n == "Ord") return B_Ord | B_Eq | B_Show;
@@ -467,7 +568,11 @@ private:
             if (auto it = trait_index.find(b); it != trait_index.end()) {
                 auto& ts = tparams_[static_cast<std::size_t>(id)].traits;
                 if (std::find(ts.begin(), ts.end(), it->second) == ts.end()) ts.push_back(it->second);
-                use(sp, traits_[static_cast<std::size_t>(it->second)].def);
+                // A bound brings its supertraits along: `T: Shape` with `trait Shape: Describe + Eq`.
+                const TraitData& td = traits_[static_cast<std::size_t>(it->second)];
+                tparams_[static_cast<std::size_t>(id)].builtin |= td.super_builtin;
+                for (int x : td.supers) if (std::find(ts.begin(), ts.end(), x) == ts.end()) ts.push_back(x);
+                use(sp, td.def);
                 continue;
             }
             const bool is_type = struct_index.count(b) || enum_index.count(b) || is_primitive_name(b);
@@ -1002,6 +1107,17 @@ private:
                 P.traits[static_cast<std::size_t>(decl->index)].methods.push_back(f->name);
             }
         }
+        // A method named like one of a supertrait's would make `x.name()` on a bounded value ambiguous.
+        for (auto& td : traits_) {
+            for (auto& m : td.methods) {
+                for (int sup : td.supers) {
+                    const TraitData& sd = traits_[static_cast<std::size_t>(sup)];
+                    if (std::any_of(sd.methods.begin(), sd.methods.end(), [&m](const TraitMethod& o) { return o.name == m.name; }))
+                        err(m.decl->name_span, "method '" + m.name + "' is already declared by supertrait '" + sd.name + "'",
+                            "rename it, or rely on the supertrait's method");
+                }
+            }
+        }
     }
 
     std::string trait_sig_text(const TraitMethod& m, TypeP self) {
@@ -1157,11 +1273,12 @@ private:
                 }
                 if (tid >= 0) {
                     check_trait_impl(*impl, tid, written, methods, owner, is_enum, self_type, owner_params);
-                    TraitImpl rec; rec.trait = tid; rec.target = self_type; rec.origin = origin; rec.origin_enum = is_enum; rec.params = owner_params;
+                    TraitImpl rec; rec.trait = tid; rec.target = self_type; rec.origin = origin; rec.origin_enum = is_enum; rec.params = owner_params; rec.decl = impl.get();
                     impls_.push_back(rec);
                 }
             }
         }
+        check_supertrait_impls();
         for (auto& [name, idx] : fn_index) {
             if (name == "main") {
                 const auto& f = P.fns[static_cast<std::size_t>(idx)];

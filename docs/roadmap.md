@@ -22,7 +22,8 @@ A stage is complete only when implementation, tests, documentation, and CI agree
 - [x] Implement a sound static type checker with local inference.
 - [x] Add generics and trait constraints (definition-checked, monomorphized; see `docs/generics.md`).
 - [x] Explicit type arguments at calls (`f<Int>(x)`, `x.m<T>(y)`).
-- [ ] Generics follow-ups: trait objects, supertraits, associated types.
+- [x] Supertraits (`trait Greeter: Named + Eq`).
+- [ ] Generics follow-ups: trait objects, associated types.
 - [x] Error propagation: `Result<T, E>` in a built-in prelude and the postfix `?` operator (`docs/error-handling.md`).
 - [x] `while let` loops over optionals.
 - [x] `if`/`else` expressions and value-yielding `match` blocks.

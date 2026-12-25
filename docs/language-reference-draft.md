@@ -38,7 +38,7 @@ impl_decl       = "impl" IDENT [ "for" IDENT ] [ where_clause ]
 method_decl     = "fn" IDENT [ type_params ] method_parameters
                   [ "->" type ] block ;
 
-trait_decl      = "trait" IDENT "{"
+trait_decl      = "trait" IDENT [ ":" IDENT { "+" IDENT } ] "{"
                     { trait_method } "}" ;
 trait_method    = "fn" IDENT [ type_params ] method_parameters
                   [ "->" type ] ( block | terminator ) ;
@@ -60,7 +60,7 @@ method_parameter
 type_list       = type { "," type } [ "," ] ;
 ```
 
-A `pub` token is recognized but currently emits a warning: declarations are all visible to importers. It does not establish a working visibility boundary. Generic parameters are currently permitted on functions, structs and enums. The `where` form is parsed by impl declarations. Trait method signatures may omit a body.
+A `pub` token is recognized but currently emits a warning: declarations are all visible to importers. It does not establish a working visibility boundary. Generic parameters are currently permitted on functions, structs and enums. The `where` form is parsed by impl declarations. Trait method signatures may omit a body. The names after a trait's `:` are its supertraits (user or built-in traits): an `impl` of the trait requires implementations of all of them, and a bound on the trait implies them (see `docs/generics.md`).
 
 ## 2. Types
 

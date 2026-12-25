@@ -1,0 +1,10 @@
+ada says hello, ada
+unit 7 says beep, unit 7
+HELLO, ADA!
+ada / bob
+box of unit 3 says beep, box of unit 3
+<box of ada>
+<number 5>
+10
+--- stderr
+--- exit 0

@@ -40,6 +40,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 | Tuples: types `(Int, String)`, literals `(a, b)`, element access `t.0`, equality, destructuring in `let`/`var`/`for`, tuple patterns in `match` (counted by exhaustiveness), and prelude `enumerate`, `zip`, `entries` | `src/frontend/parser.cpp`, `src/sema/checker.cpp`, `src/backend/codegen.cpp`, `src/backend/cpp_emit.cpp`, `src/prelude/arrays.kuro` | `tests/conformance/tuples.kuro` (VM and native), front-end unit tests, `tests/test_docs.py` |
 | Struct patterns `Point { x: 0, y, .. }`: field patterns, shorthand bindings, `..` for the remaining fields (otherwise every field must be listed), nesting in variant/tuple patterns, `let`/`var`/`for` destructuring, exhaustiveness; the formatter keeps `, .. }` spaced | `src/frontend/parser.cpp`, `src/sema/checker.cpp`, `src/backend/`, `src/tools/format.cpp` | `tests/conformance/struct_patterns.kuro` (VM and native), front-end unit tests, `tests/test_docs.py` |
 | `if let` / `while let` with any pattern (`if let Ok(v) = parse(s)`, `while let Circle(r) = xs[i]`, struct, tuple, or- and range patterns, `else if let` chains); `if let name = optional` keeps unwrapping optionals. Mismatched variant patterns no longer cascade into "unknown name" errors | `src/frontend/parser.cpp`, `src/sema/checker.cpp`, `src/backend/codegen.cpp`, `src/backend/cpp_emit.cpp` | `tests/conformance/if_let_patterns.kuro` (VM and native), front-end unit tests |
+| Supertraits `trait Greeter: Named + Eq`: an impl requires the supertraits (user or built-in) for the same type, a bound `T: Greeter` implies them (their methods are callable, and the bound satisfies `T: Named`), provided methods use them on `self`, inherited transitively; cycles, repeats, unknown names and methods redeclared from a supertrait are errors. Hover and `kuro doc` show the supertraits | `src/frontend/parser.cpp`, `src/sema/checker.cpp` | `tests/conformance/supertraits.kuro` (VM and native), front-end unit tests, `tests/test_docs.py` |
 | Operator overloading: `+ - * / %`, unary `-` and the compound assignments on structs, enums and type parameters call the prelude traits `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg` (`src/prelude/ops.kuro`), which `Int` and `Float` satisfy with their built-in operators so `T: Add` accepts numbers. A user trait named like a prelude trait now leaves that prelude file out. Native functions get internal linkage, so unused prelude methods are dropped from binaries | `src/sema/checker.cpp`, `src/prelude/ops.kuro`, `src/driver/pipeline.cpp`, `src/backend/cpp_emit.cpp` | `tests/conformance/operator_overloading.kuro` (VM and native), front-end unit tests, `tests/test_docs.py` |
 
 ## In progress
@@ -48,7 +49,7 @@ A feature is listed as **done** only when it is implemented *and* covered by tes
 
 ## Planned (not implemented yet)
 
-Trait objects (`dyn`), supertraits, async/await, structured concurrency, FFI, reflection, package manager and registry,
+Trait objects (`dyn`), async/await, structured concurrency, FFI, reflection, package manager and registry,
 debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 
 ## Known limitations
@@ -56,7 +57,7 @@ debugger, WASM backend, self-hosting. See `docs/roadmap.md`.
 - `kuro build` needs a GCC- or Clang-compatible C++17 compiler on `PATH` (or `KURO_CXX`); MSVC `cl.exe` command lines are not supported yet.
 - Language server: while a file has parse errors, semantic features use the last version of it that parsed; references and rename only see files in the edited file's import closure (there is no workspace index yet).
 - Generics: no explicit type arguments on enum constructors, generic functions cannot be used as values, no
-  trait objects, supertraits, associated types or generic trait methods; `or`/`and` are keywords
+  trait objects, associated types or generic trait methods; `or`/`and` are keywords
   and cannot be method names. Methods added to primitive types by trait impls are not listed in
   `kuro doc` output. Monomorphization duplicates code per instance (see `docs/generics.md`).
 - Ownership: elements of one array count as overlapping unless both indices are distinct

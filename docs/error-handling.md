@@ -243,7 +243,7 @@ To loop while a `Result` is `Ok`, turn it into an optional with `.ok()`: `while 
 
 ## Planned
 
-- Automatic error conversion through a `From`-style trait (after supertraits and associated types).
+- Automatic error conversion through a `From`-style trait (after associated types).
 - A standard `Error` trait (message plus optional cause) and error types for the I/O built-ins.
   Today `read_file` and `parse_int` return optionals, which say that something failed but not why.
 - `try`-blocks or `catch` sugar for handling several fallible steps locally.

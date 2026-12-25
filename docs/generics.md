@@ -163,6 +163,76 @@ box of int 3
 Plain `impl Type where T: Bound { ... }` blocks add methods that exist only for matching
 instances in the same way.
 
+### Supertraits
+
+`trait Greeter: Named` makes `Named` a supertrait of `Greeter`: every type that implements
+`Greeter` must also implement `Named`, so a bound `T: Greeter` gives access to `Named`'s
+methods as well, and `Greeter`'s provided methods can call them on `self`. Supertraits are
+inherited (`trait Loud: Greeter` brings `Named` too) and may include built-in traits, which
+lets provided methods use their operators:
+
+```kuro
+trait Named {
+    fn name(self) -> String
+}
+
+trait Greeter: Named + Eq {
+    fn greeting(self) -> String
+
+    fn greet(self) -> String {
+        return "{self.greeting()}, {self.name()}"
+    }
+
+    fn same(self, other: Self) -> Bool {
+        return self == other // Eq is a supertrait
+    }
+}
+
+struct Person {
+    first: String
+}
+
+impl Named for Person {
+    fn name(self) -> String {
+        return self.first
+    }
+}
+
+impl Greeter for Person {
+    fn greeting(self) -> String {
+        return "hello"
+    }
+}
+
+fn label<T: Named>(x: T) -> String {
+    return "<{x.name()}>"
+}
+
+fn introduce<T: Greeter>(x: T) -> String {
+    return label(x) + " " + x.greet() // a Greeter bound satisfies a Named bound
+}
+
+fn main() {
+    let ada = Person { first: "ada" }
+    print(introduce(ada))
+    print(ada.same(Person { first: "bob" }))
+}
+```
+
+Output:
+
+```text
+<ada> hello, ada
+false
+```
+
+The implementations are separate blocks, written in any order. A missing one is reported at
+the `impl` (`'S' implements 'Greeter' but not its supertrait 'Named'`). Supertraits may not form
+a cycle, and a trait may not redeclare a method of one of its supertraits, so `x.name()` on a
+bounded value always names exactly one method. Supertraits are a requirement, not an
+inheritance of implementations: `impl Greeter for Box where T: Greeter` needs a matching
+`impl Named for Box where ...` whose bounds `T: Greeter` satisfies.
+
 ### Built-in traits
 
 Five traits describe what built-in operators need. They are satisfied automatically and cannot
@@ -312,7 +382,7 @@ n3
 
 - Generic functions as values (wrap them in a closure with concrete types), and explicit type
   arguments on enum constructors (`Maybe.Nothing<Int>`; annotate the binding instead).
-- Trait objects / dynamic dispatch (`dyn Trait`), supertraits, generic trait methods,
+- Trait objects / dynamic dispatch (`dyn Trait`), generic trait methods,
   associated types.
 - Inherent (non-trait) methods on primitive types. (Operator overloading is available through
   the prelude traits `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg`; see the language reference.)
